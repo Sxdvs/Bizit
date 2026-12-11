@@ -1,0 +1,1 @@
+'use strict';document.addEventListener('click',e=>{const b=e.target.closest('[data-menu]');if(b){const s=document.querySelector('.sidebar');if(s){s.classList.toggle('show');b.setAttribute('aria-expanded',s.classList.contains('show'))}}});document.addEventListener('change',e=>{if(e.target.matches('[data-project]'))e.target.form.submit()});
