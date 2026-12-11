@@ -27,112 +27,19 @@ if(!in_array($page,['index','login','diagnosis'])&&!$U){flash('Войдите, �
 if ($page === 'project' && !in_array((int)($_GET['id'] ?? 0), array_column($P, 'id'), true)) {
     http_response_code(404);
 }
-header('Content-Type: text/html; charset=UTF-8');header('X-Content-Type-Options: nosniff');header('Referrer-Policy: same-origin');header('Cache-Control: no-store');
-?><!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title><?=e($pages[$page])?> | BizIT Solutions</title><link rel="stylesheet" href="assets/base.css"><link rel="stylesheet" href="assets/portal.css"><script src="assets/portal.js" defer></script></head><body><header class="nav">
-    <div class="wrap navin">
-        <a class="brand" href="index.php"><img src="assets/logo.svg" alt="BizIT Solutions"></a>
-        <nav class="navlinks" aria-label="Основная навигация">
-            <a href="index.php">Главная</a>
-            <a href="index.php#modules">Инструменты</a>
-            <?php if ($U): ?>
-                <a href="crm.php">CRM</a>
-                <a href="profile.php">Профиль</a>
-            <?php endif; ?>
-        </nav>
-        <div class="identity">
-            <?php if ($U): ?>
-                <?php if ($page !== 'index'): ?>
-                    <button class="btn ghost mobilemenu" data-menu aria-controls="sidebar" aria-expanded="false">Меню</button>
-                <?php endif; ?>
-                <?=linkbtn('dashboard.php', 'Кабинет', 'ghost')?>
-                <?=formStart('logout', 'index.php', null, 'plainform')?>
-                    <button class="btn mini" type="submit">Выйти</button>
-                </form>
-            <?php else: ?>
-                <?=linkbtn('login.php', 'Личный кабинет')?>
-            <?php endif; ?>
-        </div>
-    </div>
-</header>
-<?php if($page==='index'):?>
-<main class="landing">
-    <section class="hero">
-        <div class="wrap hero-grid">
-            <div>
-                <h1>Проекты для бизнеса и ИТ</h1>
-                <p>Создайте заявку, выберите исполнителя и проверьте результат пилота.</p>
-                <?php if ($U && $U['role'] !== 'business'): ?>
-                    <?=linkbtn('crm.php', 'Открыть CRM')?>
-                <?php else: ?>
-                    <?=linkbtn('diagnosis.php', 'Создать заявку')?>
-                <?php endif; ?>
-            </div>
-            <div class="hero-art" aria-hidden="true">
-                <div class="orbit"></div>
-                <img src="assets/hourglass.svg" alt="">
-            </div>
-        </div>
-    </section>
-    <section class="section" id="modules">
-        <div class="wrap">
-            <h2 class="section-title">Инструменты</h2>
-            <div class="tiles">
-                <?php foreach ($modules as $key => $description): ?>
-                    <a class="tile" href="<?=e($key)?>.php">
-                        <span class="tileicon"><?=icon($key)?></span>
-                        <h3><?=e($pages[$key])?></h3>
-                        <p><?=e($description)?></p>
-                    </a>
-                <?php endforeach; ?>
-            </div>
-        </div>
-    </section>
-</main>
-<?php elseif($page==='login'):?>
-<main class="auth">
-    <div class="sheet">
-        <h1>Личный кабинет</h1>
-        <?php if (isset($_SESSION['flash'])): $f = $_SESSION['flash']; unset($_SESSION['flash']); ?>
-            <div class="flash <?=$f['error'] ? 'error' : ''?>"><?=e($f['text'])?></div>
-        <?php endif; ?>
-        <?=formStart('login', 'login.php')?>
-            <?=field('Электронная почта', 'email', '', 'email', 'required autocomplete="username"')?>
-            <?=field('Пароль', 'password', '', 'password', 'required autocomplete="current-password"')?>
-            <button class="btn gold" type="submit">Войти</button>
-        </form>
-        <div class="demoaccount">
-            <h2>Демо-вход</h2>
-            <?php foreach (['business' => 'Анна Волкова (заказчик)', 'it' => 'Максим Орлов (исполнитель)', 'operator' => 'Мария Соколова (оператор)'] as $role => $label): ?>
-                <?=formStart('demo', 'login.php', null, 'plainform')?>
-                    <?=hid('role', $role)?>
-                    <button class="btn ghost" type="submit"><?=e($label)?></button>
-                </form>
-            <?php endforeach; ?>
-        </div>
-    </div>
-    <div class="sheet">
-        <h2>Регистрация</h2>
-        <?=formStart('register', 'login.php')?>
-            <?=field('Имя', 'name')?>
-            <?=field('Организация', 'company')?>
-            <?=field('Электронная почта', 'email', '', 'email')?>
-            <?=field('Пароль (от 10 символов)', 'password', '', 'password', 'required minlength="10" autocomplete="new-password"')?>
-            <label>Роль<select name="role"><option value="business">Заказчик</option><option value="it">Исполнитель</option></select></label>
-            <button class="btn" type="submit">Создать кабинет</button>
-        </form>
-        <p class="formnote">Для демо используйте тестовые данные.</p>
-    </div>
-</main>
-<?php elseif($page === 'diagnosis' && !$U): ?>
-<main class="wrap ad-public"><?php adShowFlash(); adDiagnosticView(); ?></main>
-<?php else:?>
-<div class="layout"><aside class="sidebar" id="sidebar"><div class="sideuser"><div class="avatar"><?=e(preg_match('/^./u',$U['name'],$m)?$m[0]:'Б')?></div><div><b><?=e($U['name'])?></b><span><?=e(roleName($U['role']))?></span></div></div><small>Управление</small><?php foreach(['dashboard','crm','profile'] as $k):?><a class="<?=$page===$k||($page==='project'&&$k==='crm')?'active':''?>" href="<?=$k?>.php"><?=icon($k)?><?=e($pages[$k])?></a><?php endforeach;?><small>Модули платформы</small><?php foreach($modules as $k=>$v):?><a class="<?=$page===$k?'active':''?>" href="<?=$k?>.php"><?=icon($k)?><?=e($pages[$k])?></a><?php endforeach;?></aside><main class="content"><div class="breadcrumb"><a href="dashboard.php">Кабинет</a> / <?=e($pages[$page])?></div><?php if(isset($_SESSION['flash'])):$f=$_SESSION['flash'];unset($_SESSION['flash']);?><div class="flash <?=$f['error']?'error':''?>"><?=e($f['text'])?></div><?php endif;?>
-<?php if($page==='dashboard'){head('Личный кабинет',$U['name'].' ('.roleName($U['role']).')',$U['role']==='business'?linkbtn('diagnosis.php','Новая заявка'):linkbtn('crm.php','Открыть CRM'));metrics($P);?>
-<div class="twocol"><section class="sheet"><h2>Последние проекты</h2><?php projectTable(array_slice(array_reverse($P),0,5));?><div style="margin-top:16px"><?=linkbtn('crm.php','Все проекты','ghost')?></div></section><section class="sheet"><h2>Быстрый доступ</h2><?php $next=['business'=>['diagnosis'=>'Сформировать заявку','match'=>'Выбрать исполнителя','pilot'=>'Принять результаты пилота'],'it'=>['crm'=>'Открыть назначенные проекты','pilot'=>'Передать фактический KPI','talent'=>'Выполнить микрозадачи'],'operator'=>['crm'=>'Контролировать этапы проектов','funnel'=>'Посмотреть воронку','talent'=>'Проверить микропроекты']];foreach($next[$U['role']] as $k=>$n):?><a class="taskline" href="<?=$k?>.php"><span><?=e($n)?></span></a><?php endforeach;?></section></div>
-<?php }elseif($page==='crm'){head('CRM','', $U['role']==='business'?linkbtn('diagnosis.php','Новая заявка'):'');metrics($P);$q=trim((string)($_GET['q']??''));$filter=(string)($_GET['stage']??'');$rows=array_values(array_filter($P,fn($p)=>(!$filter||$p['stage']===$filter)&&(!$q||preg_match('/'.preg_quote($q,'/').'/iu',$p['title'].' '.$p['industry'].' '.$p['id'])===1)));?>
+
+header('Content-Type: text/html; charset=UTF-8');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: same-origin');
+header('Cache-Control: no-store');
+
+$portalFlash = $_SESSION['flash'] ?? null;
+unset($_SESSION['flash']);
+ob_start();
+?>
+<?php if($page==='crm'){head('CRM','', $U['role']==='business'?linkbtn('diagnosis.php','Новая заявка'):'');metrics($P);$q=trim((string)($_GET['q']??''));$filter=(string)($_GET['stage']??'');$rows=array_values(array_filter($P,fn($p)=>(!$filter||$p['stage']===$filter)&&(!$q||preg_match('/'.preg_quote($q,'/').'/iu',$p['title'].' '.$p['industry'].' '.$p['id'])===1)));?>
 <div class="sheet"><form class="filters" method="get"><input name="q" placeholder="Поиск по названию, отрасли, номеру" value="<?=e($q)?>"><select name="stage"><option value="">Все этапы</option><?php foreach($stages as $s):?><option value="<?=$s?>" <?=$filter===$s?'selected':''?>><?=e(stageName($s))?></option><?php endforeach;?></select><button class="btn">Фильтр</button><a class="btn ghost" href="crm.php">Сбросить</a></form><h2>Воронка проектов</h2><div class="board"><?php foreach($stages as $s):$lane=array_filter($rows,fn($p)=>$p['stage']===$s);?><div class="lane"><div class="lanehead"><span><?=e(stageName($s))?></span><span><?=count($lane)?></span></div><?php foreach($lane as $p):?><a class="deal" href="<?=projectLink($p['id'])?>"><small>#<?=$p['id']?>, <?=e($p['industry'])?></small><strong><?=e($p['title'])?></strong><small><?=e(userName($p['executor']))?></small><b><?=($p['budget']===null?'Уточняется':money($p['budget']))?></b></a><?php endforeach;if(!$lane):?><div class="muted">Нет заявок</div><?php endif;?></div><?php endforeach;?></div></div><div class="sheet"><h2>Реестр заявок</h2><?php projectTable($rows);?></div>
 <?php }elseif($page==='project'){$id=(int)($_GET['id']??0);$p=null;foreach($P as $x)if($x['id']===$id)$p=$x;if(!$p){head('Проект недоступен','У вас нет доступа к этой карточке или проект не существует.');echo linkbtn('crm.php','К CRM');}else{head($p['title'], '#'.$p['id'].', '.$p['industry'].', '.$p['date'],linkbtn('crm.php','Все проекты','ghost'));$ret=projectLink($id);adProjectPassportCard($p,$U);?><div class="sheet"><div class="steps"><?php foreach($stages as $s):?><span class="<?=$s===$p['stage']?'now':''?>"><?=e(stageName($s))?></span><?php endforeach;?></div><div class="twocol"><div><h2>Задача бизнеса</h2><p><?=e($p['description'])?></p><p><b>Проблема:</b> <?=e($p['problem'])?></p><p><b>Заказчик:</b> <?=e(userName($p['owner']))?></p><p><b>Исполнитель:</b> <?=e(userName($p['executor']))?></p><div class="stat"><div><strong><?=e($p['baseline']??'Уточнить')?></strong><small>исходный KPI</small></div><div><strong><?=e($p['target']??'Уточнить')?></strong><small>целевой KPI</small></div><div><strong><?=($p['budget']===null?'Уточняется':money($p['budget']))?></strong><small>бюджет</small></div></div><p class="muted">Единица: <?=e($p['unit'])?></p></div><div class="panel"><h3>Следующий этап</h3><?=stageTag($p['stage'])?><p><?php $msg=['new'=>'Подберите исполнителя.','matched'=>'Согласуйте пилот и условный бюджет.','pilot'=>'Исполнитель передаёт фактический KPI.','review'=>'Заказчик принимает результат или отправляет на доработку.','accepted'=>'Пилот принят. Кейс включён в репутацию.','rejected'=>'Исполнитель передаёт повторное измерение.'];echo e($msg[$p['stage']]);?></p><?=linkbtn((in_array($p['stage'],['new','matched'])&&$p['stage']==='new'?'match':'pilot').'.php?id='.$id,'Открыть этап')?> <div style="margin-top:9px"><?=linkbtn('learn.php?id='.$id,'Учебный маршрут','ghost')?> <?=linkbtn('talent.php?id='.$id,'Микропроект','ghost')?></div></div></div></div><div class="twocol"><section class="sheet"><h2>Задачи и сроки</h2><?php foreach($p['tasks'] as $t):?><div class="taskline <?=$t['done']?'complete':''?>"><span><?=e($t['title'])?><br><small><?=e($t['due'])?>, <?=e($t['by'])?></small></span><?=actionBtn('toggleTask',$ret,$id,$t['done']?'Возобновить':'Готово','ghost',['tid'=>$t['id']])?></div><?php endforeach;?><?=formStart('task',$ret,$id)?><?=field('Название задачи','task')?><?=field('Срок','due',date('Y-m-d'),'date')?><button class="btn ghost">Добавить задачу</button></form></section><section class="sheet"><h2>История и комментарии</h2><?php foreach(array_reverse($p['history']) as $h):?><div class="event"><small><?=e(substr($h['at'],0,16))?>, <?=e($h['by'])?></small><p><?=e($h['text'])?></p></div><?php endforeach;?><?=formStart('note',$ret,$id)?><label>Комментарий<textarea name="note" required maxlength="1000"></textarea></label><button class="btn ghost">Добавить запись</button></form></section></div><?php }
-}elseif($page==='diagnosis'){adDiagnosticView();
 }elseif($page==='match'){adTrustView();
 }elseif($page==='pilot'&&!adLegacyPilot($P)){adTrialView();
 }elseif($page==='pilot'){head('Пилот');$p=selectProject();if($p){$id=$p['id'];$ret='pilot.php?id='.$id;$pilot=$p['pilot'];?><div class="notice">Демо-пилот без реальных платежей.</div><div class="sheet narrow"><h2><?=e($p['title'])?></h2><?=stageTag($p['stage'])?><p>Исполнитель: <?=e(userName($p['executor']))?></p><?php if(!$pilot&&$p['stage']==='matched'&&canBusiness($p,$U)):?><?=formStart('start',$ret,$id)?><?=field('Условный бюджет, ₽','budget',(string)$p['budget'],'number','required min="1" step="1"')?><?=field('Длительность, дней','days','14','number','required min="1" max="90" step="1"')?><p>Целевой KPI: <?=e($p['target'])?> <?=e($p['unit'])?></p><button class="btn gold">Согласовать пилот</button></form><?php elseif(!$pilot):?><p>Пилот ещё не согласован.</p><?=linkbtn('match.php?id='.$id,'К подбору','ghost')?><?php else:?><div class="stat"><div><strong><?=money($pilot['budget'])?></strong><small>условное эскроу</small></div><div><strong><?=e($pilot['days'])?></strong><small>дней</small></div><div><strong><?=e($pilot['target'])?></strong><small>целевой KPI</small></div></div><p>Фактический KPI: <b><?=e($pilot['actual']??'Не передан')?></b></p><?php if(canIT($p,$U)&&in_array($p['stage'],['pilot','rejected'])):?><?=formStart('measure',$ret,$id)?><?=field('Фактический KPI','actual',(string)($pilot['actual']??$pilot['target']),'number','required min="0" step="0.01"')?><button class="btn gold">Отправить на приёмку</button></form><?php endif;if(canBusiness($p,$U)&&$p['stage']==='review'):?><p><?=$pilot['actual']<=$pilot['target']?'Целевой KPI достигнут.':'Целевой KPI не достигнут.'?></p><div class="actions"><?php if($pilot['actual']<=$pilot['target'])echo actionBtn('accept',$ret,$id,'Принять результат');echo actionBtn('reject',$ret,$id,'На доработку','ghost');?></div><?php endif;endif;?></div><?=linkbtn(projectLink($id),'История пилота','ghost')?><?php }
@@ -140,5 +47,54 @@ header('Content-Type: text/html; charset=UTF-8');header('X-Content-Type-Options:
 }elseif($page==='talent'){head('Молодые специалисты');$p=selectProject();if($p){$id=$p['id'];$ret='talent.php?id='.$id;$edit=canIT($p,$U)||$U['role']==='operator';?><div class="twocol"><div class="sheet"><h2>Микропроект</h2><p>Наставник: <b><?=$p['mentor']?'Условно подключён':'Не подключён'?></b></p><?php if($edit)echo actionBtn('mentor',$ret,$id,$p['mentor']?'Отключить':'Подключить демо-наставника','ghost');?><div class="progress"><i style="width:<?=count($p['micro'])/3*100?>%"></i></div><?php foreach(['brief'=>'Разобрать постановку задачи','data'=>'Подготовить тестовые данные','report'=>'Оформить измеримый результат'] as $k=>$v):$done=in_array($k,$p['micro']);?><div class="taskline <?=$done?'complete':''?>"><span><?=e($v)?></span><?php if($edit)echo actionBtn('micro',$ret,$id,$done?'Возобновить':'Выполнено','ghost',['key'=>$k]);else echo $done?'Готово':'Не готово';?></div><?php endforeach;?></div><div class="sheet"><h2>Подтверждённые результаты</h2><p>Исполнитель: <?=e(userName($p['executor']))?></p><div class="metric"><small>Принятые пилоты исполнителя</small><strong><?=$p['executor']?acceptedCount($D,$p['executor']):0?></strong></div><?=linkbtn('pilot.php?id='.$id,'Перейти к пилоту','ghost')?></div></div><?php }
 }elseif($page==='funnel'){adHubView();
 }elseif($page==='profile'){head('Мой профиль');?><div class="twocol"><section class="sheet"><h2>Настройки кабинета</h2><?=formStart('profile','profile.php')?><?=field('Имя','name',$U['name'])?><?=field('Организация','company',$U['company'])?><label>Компетенции / должность<textarea name="skills" maxlength="200"><?=e($U['skills'])?></textarea></label><p class="muted">Почта: <?=e($U['email'])?>, Роль: <?=e(roleName($U['role']))?></p><button class="btn gold">Сохранить профиль</button></form></section><section class="sheet"><h2>Результаты</h2><?php metrics($P);?></section></div><?php }?>
-</main></div><?php endif;?>
-<footer class="footer"><div class="wrap footin"><a class="cairo" href="https://каиро.рф/"><img src="assets/cairo.svg" alt="Фирменный знак КАИРО"><div><strong>КАИРО</strong><small>Кубанский ИИ для развития образования</small></div></a><p>Демонстрационная версия BizIT</p></div></footer></body></html>
+
+<?php
+$portalContent = trim(ob_get_clean());
+$portalUser = $U ? [
+    'name' => $U['name'],
+    'company' => $U['company'],
+    'role' => $U['role'],
+    'label' => roleName($U['role']),
+] : null;
+$portalData = [
+    'page' => $page,
+    'pages' => $pages,
+    'icons' => $icons,
+    'modules' => $modules,
+    'user' => $portalUser,
+    'csrf' => $_SESSION['csrf'],
+    'flash' => $portalFlash,
+    'content' => $portalContent,
+];
+if ($page === 'diagnosis') $portalData['diagnostic'] = adDiagnosticPage($D);
+if ($page === 'dashboard') {
+    $portalData['dashboard'] = [
+        'total' => count($P),
+        'active' => count(array_filter($P, fn($p) => in_array($p['stage'], ['pilot', 'review', 'rejected'], true))),
+        'accepted' => count(array_filter($P, fn($p) => $p['stage'] === 'accepted')),
+        'budget' => array_sum(array_column($P, 'budget')),
+        'projects' => array_map(fn($p) => [
+            'id' => $p['id'], 'title' => $p['title'], 'industry' => $p['industry'],
+            'stage' => $p['stage'], 'stageLabel' => stageName($p['stage']), 'budget' => $p['budget'],
+        ], array_slice(array_reverse($P), 0, 5)),
+    ];
+}
+$assetVersion = is_file(__DIR__.'/assets/app/portal.js') ? (string)filemtime(__DIR__.'/assets/app/portal.js') : '1';
+$serialized = json_encode($portalData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+?>
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0c0c0e">
+    <title><?=e($pages[$page])?> | BizIT</title>
+    <link rel="stylesheet" href="assets/app/portal.css?v=<?=e($assetVersion)?>">
+</head>
+<body>
+    <div id="portal-root"></div>
+    <noscript>Для работы портала включите JavaScript.</noscript>
+    <script type="application/json" id="portal-data"><?=$serialized?></script>
+    <script type="module" src="assets/app/portal.js?v=<?=e($assetVersion)?>"></script>
+</body>
+</html>

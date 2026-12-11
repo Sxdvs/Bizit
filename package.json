@@ -1,0 +1,19 @@
+{
+  "name": "bizit-portal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild frontend/main.jsx --bundle --minify --jsx=automatic --target=es2020 --format=esm --outfile=public/assets/app/portal.js --loader:.woff2=file --asset-names=[name]-[hash] --legal-comments=linked",
+    "build:watch": "pnpm build --watch"
+  },
+  "dependencies": {
+    "@fontsource-variable/montserrat": "5.3.1",
+    "html-react-parser": "6.1.12",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "packageManager": "pnpm@11.25.0"
+}

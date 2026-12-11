@@ -142,6 +142,7 @@ function adDiagnosticPassport(array $state): array
         'hypotheses' => adDiagnosticOptions($a),
         'source' => $state['synthetic'] ? 'Демонстрационный пример A-001' : 'Ответы представителя бизнеса',
         'version' => 1,
+        'specification' => $state['specification'] ?? null,
     ];
 }
 
@@ -159,6 +160,15 @@ function adDiagnosticOptions(array $answers): array
 
 function adDiagnosticPost(string $action): never
 {
+    if ($action === 'ad_diag_form') adSaveDiagnosticForm();
+    if ($action === 'ad_diag_reset') {
+        unset($_SESSION['pilotAdDiagnostic']);
+        go('diagnosis.php');
+    }
+    if (str_starts_with($action, 'ad_diag_polza_')) {
+        $current = &$_SESSION['pilotAdDiagnostic'];
+        adPolzaPost($action, $current);
+    }
     if (in_array($action, ['ad_diag_begin', 'ad_diag_sample'], true)) {
         $sample = $action === 'ad_diag_sample';
         $_SESSION['pilotAdDiagnostic'] = [
@@ -196,11 +206,13 @@ function adDiagnosticPost(string $action): never
         $plan = adDiagnosticPath($state['answers']);
         $state['step'] = $plan[array_search($question, $plan, true) + 1] ?? 0;
         $state['confirmed'] = false;
+        unset($state['specification']);
         go('diagnosis.php');
     }
     if ($action === 'ad_diag_edit') {
         $state['step'] = 1;
         $state['confirmed'] = false;
+        unset($state['specification']);
         go('diagnosis.php');
     }
     if ($state['step'] !== 0) fail('Завершите вопросы перед подтверждением задачи.');
@@ -217,6 +229,7 @@ function adDiagnosticPost(string $action): never
             $state['answers'][$question] = $value;
         }
         $state['confirmed'] = false;
+        unset($state['specification']);
         flash('Дополнения сохранены.');
         go('diagnosis.php');
     }
@@ -232,11 +245,11 @@ function adDiagnosticPost(string $action): never
             ]);
         });
         $state['confirmed'] = true;
-        go('diagnosis.php');
+        go('diagnosis.php#diagnostic-review');
     }
     if ($action === 'ad_diag_resume' && $state['confirmed']) {
         $state['resume'] = true;
-        go(userId() ? 'diagnosis.php' : 'login.php');
+        go(userId() ? 'diagnosis.php#diagnostic-review' : 'login.php');
     }
     if ($action !== 'ad_diag_publish' || !$state['confirmed']) fail('Сначала подтвердите описание задачи.');
     $id = db(function (array &$d) use ($state, $passport): int {
@@ -269,112 +282,6 @@ function adDiagnosticPost(string $action): never
     go('match.php?id='.$id);
 }
 
-function adDiagnosticView(): void
-{
-    global $U, $D;
-    $state = $_SESSION['pilotAdDiagnostic'] ?? null;
-    head('Что можно улучшить в вашем бизнесе?');
-    if (!$state || isset($state['project'])) {
-        echo '<section class="sheet narrow"><p>Опишите рабочий процесс. Вы получите черновик задания, оценку трудозатрат и варианты решения.</p>';
-        echo formStart('ad_diag_begin', 'diagnosis.php', null, 'plainform').adSubmit('Начать диагностику').'</form> ';
-        echo formStart('ad_diag_sample', 'diagnosis.php', null, 'plainform').adSubmit('Пример A-001', 'ghost').'</form></section>';
-        return;
-    }
-    if ($state['step'] !== 0) {
-        $id = $state['step'];
-        $path = adDiagnosticPath($state['answers']);
-        [$label] = adQuestions()[$id];
-        $options = adQuestions()[$id][1] ?? null;
-        if ($id === 5) $label = 'Какую работу вы хотите улучшить? Опишите её без названия технологии.';
-        if ($id === 14) $label = 'Сколько людей участвуют и сколько времени занимал последний похожий случай?';
-        if ($id === 7 && adKnown($state['answers'][6] ?? '') === '') {
-            $label = 'Вспомните самую трудоёмкую задачу прошлой недели. Что произошло?';
-        }
-        echo '<section class="sheet narrow"><p class="muted">Вопрос '.(array_search($id, $path, true) + 1).' из '.count($path).'</p>';
-        if ($id === 4) echo '<p>'.e(adIndustryContext($state['answers'][1] ?? '')).'</p>';
-        echo formStart('ad_diag_answer', 'diagnosis.php').hid('question', $id);
-        $answer = $state['answers'][$id] ?? '';
-        if ($options) {
-            $options[] = 'Не знаю';
-            echo adOptions($label, 'answer', array_combine($options, $options), $answer, true);
-        } else {
-            echo adArea($label, 'answer', $answer);
-        }
-        echo '<div class="actions"><button class="btn gold" name="move" value="next">Далее</button>';
-        if ($id !== 1) echo '<button class="btn ghost" name="move" value="back">Назад</button>';
-        echo '</div></form></section>';
-        return;
-    }
-
-    $passport = adDiagnosticPassport($state);
-    echo '<div class="twocol"><section class="sheet"><h2>Паспорт задания</h2>';
-    if ($state['synthetic']) echo '<p class="notice">Демонстрационный пример A-001.</p>';
-    foreach (['Процесс' => $passport['business']['process'], 'Конкретный случай' => $passport['problem'],
-        'Как сейчас' => $passport['asIs'], 'Желаемый результат' => $passport['toBe'], 'Критерии' => $passport['requirements'],
-        'Данные' => $passport['data'], 'Инструменты' => $passport['tools'], 'Ограничения' => implode('; ', $passport['constraints']),
-        'Решение о внедрении' => $passport['business']['decisionMaker']] as $label => $value) {
-        echo '<p><b>'.e($label).'</b><br>'.e($value !== '' ? $value : 'Уточнить').'</p>';
-    }
-    echo '<p class="muted">Источник: '.e($passport['source']).'</p>';
-    if (!$state['confirmed']) {
-        echo formStart('ad_diag_confirm', 'diagnosis.php', null, 'plainform').adSubmit('Подтвердить описание').'</form> ';
-        echo formStart('ad_diag_edit', 'diagnosis.php', null, 'plainform').adSubmit('Изменить ответы', 'ghost').'</form>';
-    } elseif (!$U) {
-        echo formStart('ad_diag_resume', 'diagnosis.php', null, 'plainform').adSubmit('Войти для публикации').'</form>';
-    } elseif ($U['role'] === 'business') {
-        echo formStart('ad_diag_publish', 'diagnosis.php', null, 'plainform').adSubmit('Опубликовать и подобрать команду').'</form>';
-    } else {
-        echo '<p>Опубликовать задачу может заказчик.</p>';
-    }
-    echo '</section><section class="sheet"><h2>Варианты решения</h2>';
-    foreach ($passport['hypotheses'] as $name => $detail) echo '<h3>'.e($name).'</h3><p>'.e($detail).'</p>';
-    $e = $passport['estimates'];
-    echo '<h2>Расчёт трудозатрат</h2>';
-    if ($e['hours'] === null) {
-        echo '<p>Для расчёта нужны число сотрудников, часы в день и рабочие дни.</p>';
-    } else {
-        echo '<p>Текущая нагрузка: <b>'.e(round($e['hours'], 2)).' ч/мес.</b>';
-        if ($e['cost'] !== null) echo ' ('.money($e['cost']).' в пересчёте на трудозатраты)';
-        echo '</p>';
-        if ($e['saved'] !== null) echo '<p>Гипотеза: '.e(round($e['saved'], 2)).' ч/мес.'.($e['value'] !== null ? ' ('.money($e['value']).')' : '').' высвобождённого времени.</p>';
-    }
-    if ($state['synthetic']) {
-        echo '<h2>Кандидаты из примера</h2><p>SHARK DEV (KUB-007), Искра Интеллект (KUB-008), ИНТЕГРАТ (KUB-016).</p><p class="muted">Заявленные компетенции. Доступность требует подтверждения.</p>';
-    } else {
-        $candidates = adCandidates($D, [
-            'id' => 0, 'industry' => $passport['industry']['name'], 'title' => $passport['business']['process'],
-            'problem' => $passport['industry']['process'], 'description' => $passport['problem'],
-            'budget' => $state['values']['budget'] ?? null, 'ad' => ['passport' => $passport],
-        ]);
-        if ($candidates) {
-            echo '<h2>Предварительные кандидаты</h2><ul>';
-            foreach (array_slice($candidates, 0, 3) as $candidate) echo '<li>'.e($candidate['user']['company']).' ('.e($candidate['score']).' из 100)</li>';
-            echo '</ul>';
-        }
-    }
-    echo '</section></div><details class="sheet"><summary>Уточнить ответы и допущения</summary>';
-    echo formStart('ad_diag_details', 'diagnosis.php');
-    foreach (['people' => ['Сотрудников', 1, 100000], 'hours' => ['Часов на человека в день', 0, 24],
-        'days' => ['Рабочих дней в месяц', 1, 31], 'hourRate' => ['Стоимость часа, ₽', 0, 1000000],
-        'reduction' => ['Гипотеза сокращения, %', 0, 100], 'baseline' => ['Текущий KPI', 0, 100000000],
-        'target' => ['Целевой KPI', 0, 100000000], 'budget' => ['Бюджет, ₽', 1, 100000000]] as $key => [$label, $min, $max]) {
-        echo adNumericField($label, $key, $state['values'][$key] ?? null, $min, $max);
-    }
-    echo field('Единица KPI', 'unit', $state['values']['unit'] ?? '', 'text', 'maxlength="80"');
-    echo adOptions('Условие приёмки', 'direction', ['max' => 'Не выше цели', 'min' => 'Не ниже цели'], $state['values']['direction'] ?? 'max');
-    foreach (array_diff(array_keys(adQuestions()), adDiagnosticPath($state['answers'])) as $question) {
-        $def = adQuestions()[$question];
-        $value = $state['answers'][$question] ?? '';
-        if (isset($def[1])) {
-            $options = [...$def[1], 'Не знаю'];
-            echo adOptions($def[0], 'extra['.$question.']', array_combine($options, $options), $value, true);
-        } else {
-            echo adArea($def[0], 'extra['.$question.']', $value);
-        }
-    }
-    echo adSubmit('Сохранить дополнения').'</form></details>';
-}
-
 function adProjectPassportCard(array $p, array $u): void
 {
     $passport = $p['ad']['passport'] ?? null;
@@ -398,5 +305,76 @@ function adProjectPassportCard(array $p, array $u): void
         'Источник' => $passport['source'], 'Версия' => $passport['version']] as $name => $value) {
         echo '<dt>'.e($name).'</dt><dd>'.e($value === '' ? 'Уточнить' : $value).'</dd>';
     }
-    echo '</dl></details></section>';
+    echo '</dl></details>';
+    if (!empty($passport['specification']['text'])) {
+        echo '<details><summary>Черновик ТЗ от Polza.ai</summary><pre class="specification">'.e($passport['specification']['text']).'</pre></details>';
+    }
+    echo '</section>';
+}
+
+function adSaveDiagnosticForm(): never
+{
+    $input = $_POST['answers'] ?? null;
+    if (!is_array($input)) fail('Заполните анкету диагностики.');
+    $answers = [];
+    foreach (adQuestions() as $id => $definition) {
+        $answer = adText($input[$id] ?? '', 1800);
+        if ($answer !== '' && isset($definition[1])) adChoice($answer, [...$definition[1], 'Не знаю']);
+        if ($answer !== '') $answers[$id] = $answer;
+    }
+    if (!$answers) fail('Ответьте хотя бы на один вопрос.');
+    $values = adDiagnosticNumbers();
+    $state = $_SESSION['pilotAdDiagnostic'] ?? null;
+    if (!$state || isset($state['project'])) {
+        $state = ['id' => bin2hex(random_bytes(12)), 'synthetic' => false, 'confirmed' => false];
+        db(function (array &$d) use ($state): void {
+            adEvent($d, 'diagnostic.started', $state['id'], '1', ['synthetic' => $state['synthetic']]);
+        });
+    }
+    if (($state['answers'] ?? []) !== $answers || ($state['values'] ?? []) !== $values) {
+        $state['confirmed'] = false;
+        unset($state['specification']);
+    }
+    $state['step'] = 0;
+    $state['answers'] = $answers;
+    $state['values'] = $values;
+    $_SESSION['pilotAdDiagnostic'] = $state;
+    go('diagnosis.php#diagnostic-review');
+}
+
+function adDiagnosticPage(array $d): array
+{
+    $state = $_SESSION['pilotAdDiagnostic'] ?? [];
+    if (isset($state['project'])) $state = [];
+    $passport = isset($state['step']) && $state['step'] === 0 ? adDiagnosticPassport($state) : null;
+    $candidates = [];
+    if ($passport) {
+        if ($state['synthetic']) {
+            $candidates = array_map(fn($name) => ['name' => $name, 'score' => null], [
+                'SHARK DEV (KUB-007)', 'Искра Интеллект (KUB-008)', 'ИНТЕГРАТ (KUB-016)',
+            ]);
+        } else {
+            $shortlist = adCandidates($d, [
+                'id' => 0, 'industry' => $passport['industry']['name'],
+                'title' => $passport['business']['process'], 'problem' => $passport['industry']['process'],
+                'description' => $passport['problem'], 'budget' => $state['values']['budget'] ?? null,
+                'ad' => ['passport' => $passport],
+            ]);
+            $candidates = array_map(fn($candidate) => ['name' => $candidate['user']['company'], 'score' => $candidate['score']],
+                array_slice($shortlist, 0, 3));
+        }
+    }
+    $polza = adPolzaSettings();
+    return [
+        'questions' => adQuestions(),
+        'answers' => (object)($state['answers'] ?? []),
+        'values' => (object)($state['values'] ?? []),
+        'industry' => adIndustryContext($state['answers'][1] ?? ''),
+        'passport' => $passport,
+        'candidates' => $candidates,
+        'confirmed' => (bool)($state['confirmed'] ?? false),
+        'synthetic' => (bool)($state['synthetic'] ?? false),
+        'hasDraft' => (bool)$state,
+        'polza' => ['connected' => (bool)$polza, 'model' => $polza['model'] ?? POLZA_DEFAULT_MODEL],
+    ];
 }

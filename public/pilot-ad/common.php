@@ -123,9 +123,10 @@ function adAuthReturn(): string
 {
     if (empty($_SESSION['pilotAdDiagnostic']['resume'])) return 'dashboard.php';
     unset($_SESSION['pilotAdDiagnostic']['resume']);
-    return 'diagnosis.php';
+    return 'diagnosis.php#diagnostic-review';
 }
 
+require __DIR__.'/polza.php';
 require __DIR__.'/diagnostic.php';
 require __DIR__.'/trust.php';
 require __DIR__.'/academy.php';
