@@ -1,0 +1,6 @@
+/storage/*
+!/storage/README.txt
+
+.env
+.env.*
+!.env.example
