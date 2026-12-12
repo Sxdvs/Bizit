@@ -22,8 +22,8 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, InvalidHashError
 from app import config, models as m, schemas as s, telegram
 from app.db import Base, SessionLocal, engine, get_db
-from app.services import assessment, attachments, auth, avatars, chat_files, context, deals as deal_policy, interview, llm, matching, oauth, pilots, private_files, registry, tts
-from app.services.auth import COOKIE, digest, get_user
+from app.services import assessment, attachments, auth, avatars, chat_files, context, deals as deal_policy, interview, llm, matching, oauth, pilots, private_files, registry, tts, legal
+from app.services.auth import COOKIE, digest, get_user, get_session_user
 from app.sandbox import router as sandbox_router
 from app import evidence
 
@@ -32,6 +32,7 @@ speech_prefetches: dict[str, asyncio.Task] = {}
 def initialize_data():
     Base.metadata.create_all(engine)  # Existing local schema; PostgreSQL migrations are a separate step.
     with SessionLocal() as db:
+        legal.initialize(db)
         registry.import_catalog(db)
 
 
@@ -89,8 +90,11 @@ async def safety(request,call_next):
 @app.get('/')
 def index(): return FileResponse(static/'index.html')
 @app.get('/api/health')
-def health(): return {'status':'ok','ai_configured':llm.configured(),'speech_enabled':speech_enabled(),'telegram_enabled':bool(telegram.settings()),'stage':'starter','local_demo':config.BIZIT_LOCAL_DEMO,'oauth_providers':oauth.enabled()}
+def health(db:DBSession=Depends(get_db)): return {'status':'ok','ai_configured':llm.configured(),'speech_enabled':speech_enabled(),'telegram_enabled':bool(telegram.settings()),'stage':'starter','local_demo':config.BIZIT_LOCAL_DEMO,'oauth_providers':oauth.enabled() if legal.status(db)['available'] else []}
 def public_user(u, db):
+    next_step = legal.step(db,u)
+    if next_step != 'cabinet':
+        return {'id':u.id,'name':u.name,'email':u.email,'role':u.role,'profile':{},'next_step':next_step}
     profile = {}
     if u.role == 'provider':
         profile = u.profile
@@ -99,7 +103,7 @@ def public_user(u, db):
         if business:
             profile = {'company': business.company, 'industry': business.industry}
     result = {'id':u.id,'name':u.name,'email':u.email,'role':u.role,'profile':profile,
-              'can_review_evidence':evidence.can_review(u)}
+              'can_review_evidence':evidence.can_review(u), 'next_step':next_step}
     revision = db.scalar(select(m.UserAvatar.revision).where(m.UserAvatar.user_id == u.id))
     result['avatar_url'] = '/api/me/avatar?v='+revision if revision else None
     if u.role == 'provider':
@@ -124,7 +128,10 @@ def register(body:s.Register,request:Request,response:Response,db:DBSession=Depe
         raise HTTPException(409,'Этот адрес зарезервирован')
     u=m.User(name=body.name.strip(),email=email,password_hash=ph.hash(body.password),profile={})
     db.add(u)
-    try: db.flush(); return login_session(u,request,response,db)
+    try:
+        db.flush()
+        legal.accept(db,u,body.versions)
+        return login_session(u,request,response,db)
     except IntegrityError: db.rollback(); raise HTTPException(409,'Аккаунт уже существует')
 @app.post('/api/auth/login')
 def login(body:s.Login,request:Request,response:Response,db:DBSession=Depends(get_db)):
@@ -138,7 +145,7 @@ def login(body:s.Login,request:Request,response:Response,db:DBSession=Depends(ge
 @app.post('/api/auth/oauth/{provider}/start')
 def oauth_start(provider: Literal['yandex', 'vk'], request: Request, response: Response,
                 db: DBSession = Depends(get_db)):
-    if provider not in oauth.enabled():
+    if provider not in oauth.enabled() or not legal.status(db)['available']:
         raise HTTPException(404, 'Этот способ входа ещё не подключён.')
     if str(request.base_url).rstrip('/') != oauth.origin():
         raise HTTPException(400, 'Откройте BizIT по адресу, указанному в настройках входа.')
@@ -165,7 +172,7 @@ def oauth_result(provider, error=None):
 
 @app.get('/api/auth/oauth/{provider}/callback')
 def oauth_callback(provider: Literal['yandex', 'vk'], request: Request, db: DBSession = Depends(get_db)):
-    if provider not in oauth.enabled():
+    if provider not in oauth.enabled() or not legal.status(db)['available']:
         return oauth_result(provider, 'unavailable')
     data = request.query_params
     if provider == 'vk' and not data.get('code') and data.get('payload'):
@@ -230,7 +237,40 @@ def logout(request:Request,response:Response,db:DBSession=Depends(get_db)):
     if sess: db.delete(sess); db.commit()
     response.delete_cookie(COOKIE,path='/'); return {'ok':True}
 @app.get('/api/me')
-def me(u:m.User=Depends(get_user),db:DBSession=Depends(get_db)): return public_user(u, db)
+def me(u:m.User=Depends(get_session_user),db:DBSession=Depends(get_db)): return public_user(u, db)
+@app.get('/api/documents')
+def documents(db:DBSession=Depends(get_db)):
+    return legal.status(db)
+
+@app.get('/api/documents/{kind}/{version}')
+def document(kind:str,version:str,db:DBSession=Depends(get_db)):
+    row=db.get(m.LegalDocument,(kind,version))
+    if not row: raise HTTPException(404,'Документ не найден')
+    return dict(**legal.out(row), text=row.text)
+
+@app.get('/documents')
+@app.get('/documents/{kind}/{version}')
+def documents_page(kind:str='',version:str=''):
+    return FileResponse(static/'index.html')
+
+@app.get('/cabinet/{role}')
+def cabinet(role:Literal['customer','provider'],request:Request,db:DBSession=Depends(get_db)):
+    try: u=get_session_user(request,db)
+    except HTTPException: return RedirectResponse('/',status_code=303)
+    if legal.step(db,u)!='cabinet': return RedirectResponse('/',status_code=303)
+    if u.role!=role: return RedirectResponse('/cabinet/'+u.role,status_code=303)
+    return FileResponse(static/'index.html')
+
+@app.get('/api/me/documents')
+def my_documents(u:m.User=Depends(get_session_user),db:DBSession=Depends(get_db)):
+    return legal.status(db,u)
+
+@app.post('/api/me/documents')
+def confirm_documents(body:s.DocumentConfirmation,u:m.User=Depends(get_session_user),db:DBSession=Depends(get_db)):
+    legal.accept(db,u,body.versions)
+    db.commit()
+    return public_user(u,db)
+
 @app.get('/api/me/avatar')
 def get_avatar(u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     avatar = db.get(m.UserAvatar, u.id)
@@ -263,7 +303,8 @@ def delete_avatar(u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
 
 
 @app.put('/api/me/role')
-def role(body:s.Role,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
+def role(body:s.Role,u:m.User=Depends(get_session_user),db:DBSession=Depends(get_db)):
+    legal.require_ready(db,u,role=False)
     u.role=body.role; db.commit(); return public_user(u, db)
 
 @app.put('/api/me/business-profile')
@@ -577,6 +618,7 @@ async def prefetch_speech(cid: str, mid: str, user_id: str):
             user = db.get(m.User, user_id)
             if not user:
                 raise HTTPException(404, 'Ответ не найден')
+            legal.require_ready(db,user)
             return await message_speech(cid, mid, True, user, db)
     except HTTPException as error:
         return JSONResponse({'detail': error.detail}, status_code=error.status_code, headers=error.headers)

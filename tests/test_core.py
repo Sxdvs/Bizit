@@ -13,7 +13,7 @@ from sqlalchemy import select
 H={'X-BizIT-Request':'1'}
 def create(client,role):
     email=f'{uuid4().hex}@example.test'; password='test-password-1234'
-    r=client.post('/api/auth/register',json={'name':role,'email':email,'password':password},headers=H);assert r.status_code==201,r.text
+    r=client.post('/api/auth/register',json={'name':role,'email':email,'password':password,'versions':{d['kind']:d['version'] for d in client.get('/api/documents').json()['documents']}},headers=H);assert r.status_code==201,r.text
     u=r.json();assert client.put('/api/me/role',json={'role':role},headers=H).status_code==200
     return u,email,password
 

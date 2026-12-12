@@ -1,6 +1,9 @@
 from typing import Annotated, Literal
 from pydantic import BaseModel, Field, ConfigDict, UUID4, model_validator
-class Register(BaseModel):
+class DocumentConfirmation(BaseModel):
+    versions: dict[Literal['terms','privacy'], str] = Field(default_factory=dict)
+
+class Register(DocumentConfirmation):
     name: str=Field(min_length=1,max_length=100)
     email: str=Field(min_length=3,max_length=254,pattern=r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
     password: str=Field(min_length=12,max_length=128)

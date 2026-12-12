@@ -36,7 +36,7 @@ def client_id(provider):
 
 
 def enabled():
-    return [provider for provider in PROVIDERS if client_id(provider)] if origin() and not config.BIZIT_LOCAL_DEMO else []
+    return ['yandex'] if (origin() and not config.BIZIT_LOCAL_DEMO and client_id('yandex') and (config.APP_ENV == 'development' or (config.YANDEX_LEGAL_APPROVED and config.YANDEX_CLIENT_SECRET))) else []
 
 
 def callback_uri(provider):

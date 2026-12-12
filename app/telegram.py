@@ -111,6 +111,8 @@ def complete_pairing(db, bot_id, telegram_id, code):
     if (not item or not item.user_id or not item.code_hash or item.expires <= m.now()
             or not compare_digest(item.code_hash, digest(code.upper()))):
         raise HTTPException(400, 'Код неверен или истёк. Запросите новую ссылку через /start.')
+    from app.services.legal import require_ready
+    require_ready(db, db.get(m.User,item.user_id))
     db.add(m.TelegramLink(bot_id=bot_id, telegram_id=telegram_id, user_id=item.user_id))
     db.delete(item)
     try:
@@ -207,6 +209,8 @@ class Bot:
                     db.commit()
                     await self.say(to, 'Telegram отключён. Переписка осталась в BizIT.')
                     return
+                from app.services.legal import require_ready
+                require_ready(db,user)
                 if command in ('/start', '/help'):
                     await self.say(to, WELCOME + '\n\nВыберите диалог или создайте новый, затем напишите сообщение. /unlink — отключить Telegram.', menu)
                     return
@@ -280,6 +284,7 @@ class Bot:
                     binding = db.get(m.TelegramLink, (self.bot_id, sender), populate_existing=True)
                     if not binding or binding.user_id != user_id:
                         return
+                    require_ready(db,user)
                     result = await send(chat_id, payload, user, db)
                     if not isinstance(result, Response):
                         break

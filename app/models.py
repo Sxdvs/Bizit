@@ -326,3 +326,24 @@ class TelegramCursor(Base):
     bot_id: Mapped[str] = mapped_column(String(24), primary_key=True)
     offset: Mapped[int] = mapped_column(Integer)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+class LegalRegistry(Base):
+    __tablename__ = 'legal_registry'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
+class LegalDocument(Base):
+    __tablename__ = 'legal_documents'
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    version: Mapped[str] = mapped_column(String(64), primary_key=True)
+    effective_at: Mapped[datetime] = mapped_column(DateTime)
+    text: Mapped[str] = mapped_column(Text)
+
+
+class LegalAcceptance(Base):
+    __tablename__ = 'legal_acceptances'
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    version: Mapped[str] = mapped_column(String(64), primary_key=True)
+    accepted_at: Mapped[datetime] = mapped_column(DateTime)
+    __table_args__ = (ForeignKeyConstraint(['kind','version'], ['legal_documents.kind','legal_documents.version']),)

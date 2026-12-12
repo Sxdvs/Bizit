@@ -1,6 +1,7 @@
 import asyncio
 from datetime import timedelta
 import importlib
+import json
 
 import httpx
 import pytest
@@ -11,7 +12,7 @@ from app.main import initialize_data, speech_prefetches
 from app.services import llm, tts
 
 
-def test_timeweb_wsgi_preserves_login_chat_and_auto_speech(monkeypatch):
+def test_timeweb_wsgi_preserves_login_chat_and_auto_speech(monkeypatch,tmp_path):
     pytest.importorskip('a2wsgi')
     monkeypatch.setattr(config, 'TIMEWEB_WSGI', True)
     monkeypatch.setattr(config, 'APP_ENV', 'production')
@@ -32,6 +33,9 @@ def test_timeweb_wsgi_preserves_login_chat_and_auto_speech(monkeypatch):
 
     monkeypatch.setattr(llm, 'respond', respond)
     monkeypatch.setattr(tts, 'synthesize', synthesize)
+    manifest = tmp_path/'legal.json'
+    manifest.write_text(json.dumps([{'kind':k,'version':'test-wsgi','effective_at':'2026-01-02T00:00:00','text':'Synthetic WSGI test only'} for k in ('terms','privacy')]))
+    monkeypatch.setattr(config,'LEGAL_DOCUMENTS_FILE',str(manifest))
     initialize_data()
     wsgi = importlib.import_module('app.timeweb')
     transport = httpx.WSGITransport(app=wsgi.application, script_name='/index.wsgi')
@@ -42,7 +46,7 @@ def test_timeweb_wsgi_preserves_login_chat_and_auto_speech(monkeypatch):
         assert client.get('/').status_code == 200
         assert client.get('/static/app.js').status_code == 200
         response = client.post('/api/auth/register', headers=header, json={
-            'email': 'timeweb-hosting@example.test', 'name': 'Проверка WSGI', 'password': 'synthetic-password'})
+            'email': 'timeweb-hosting@example.test', 'name': 'Проверка WSGI', 'password': 'synthetic-password', 'versions': {d['kind']:d['version'] for d in client.get('/api/documents').json()['documents']}})
         assert response.status_code == 201
         assert 'Secure' in response.headers['Set-Cookie']
         assert client.put('/api/me/role', headers=header, json={'role':'customer'}).status_code == 200

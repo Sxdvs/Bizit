@@ -38,3 +38,6 @@ OAUTH_PUBLIC_ORIGIN = os.getenv('OAUTH_PUBLIC_ORIGIN', 'http://127.0.0.1:8000').
 YANDEX_CLIENT_ID = os.getenv('YANDEX_CLIENT_ID', '').strip()
 YANDEX_CLIENT_SECRET = os.getenv('YANDEX_CLIENT_SECRET', '').strip()
 VK_CLIENT_ID = os.getenv('VK_CLIENT_ID', '').strip()
+
+LEGAL_DOCUMENTS_FILE = os.getenv('LEGAL_DOCUMENTS_FILE', '').strip()
+YANDEX_LEGAL_APPROVED = os.getenv('YANDEX_LEGAL_APPROVED', 'false').lower() == 'true'

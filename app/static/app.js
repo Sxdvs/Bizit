@@ -2,7 +2,7 @@
 const root=document.querySelector('#root');let me=null,chats=[],deals=[],active=null,view='chat',authMode='login',poll=null,health=null;
 const el=(tag,attrs={},...children)=>{const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(k==='class')n.className=v;else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else n.setAttribute(k,v)}for(const c of children.flat())if(c!=null)n.append(c instanceof Node?c:document.createTextNode(String(c)));return n};
 const btn=(label,fn,cls='')=>el('button',{class:cls,type:'button',onclick:fn},label);const txt=(t)=>el('p',{},t);const brand=()=>el('div',{class:'brand'},'BizIT');
-async function api(path,method='GET',data){let r=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json','X-BizIT-Request':'1'},body:data===undefined?undefined:JSON.stringify(data)});if(r.status===204)return;let j=await r.json();if(!r.ok)throw Error((typeof j.detail==='string'?j.detail:JSON.stringify(j.detail))+(r.headers.get('X-Request-ID')?' · ID: '+r.headers.get('X-Request-ID'):''));return j}
+async function api(path,method='GET',data){let r=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json','X-BizIT-Request':'1'},body:data===undefined?undefined:JSON.stringify(data)});if(r.status===204)return;let j=await r.json();if(!r.ok){const e=Error((typeof j.detail==='string'?j.detail:JSON.stringify(j.detail))+(r.headers.get('X-Request-ID')?' · ID: '+r.headers.get('X-Request-ID'):''));e.status=r.status;e.documentsChanged=r.headers.get('X-BizIT-Documents-Changed')==='1';if(r.headers.has('X-BizIT-Next-Step')){me=await api('/me');if(me.next_step!=='cabinet'){history.replaceState(null,'','/'+location.hash);gate();}}throw e}return j}
 function showError(e){const n=document.querySelector('#error');if(n)n.textContent=e.message;else alert(e.message)}
 function wrap(fn){return async()=>{try{await fn()}catch(e){showError(e)}}}
 const themeKey = 'bizit-theme';
@@ -172,6 +172,51 @@ async function telegramProfile() {
         })) : null);
 }
 
+const documentsLink = () => el('a',{href:'/documents',target:'_blank',rel:'noopener'},'Документы');
+function docLink(d) { return el('a',{href:d.url,target:'_blank',rel:'noopener'},d.title+' · редакция '+d.version); }
+function checks(docs) {
+    const versions = {};
+    const fields = docs.map(d => {
+        const check = el('input',{type:'checkbox',required:''});
+        check.addEventListener('change',()=>{if(check.checked) versions[d.kind]=d.version;else delete versions[d.kind]});
+        return el('div',{class:'legal-check'},el('label',{},check,d.kind==='terms'?'Принимаю пользовательское соглашение':'Даю согласие на обработку персональных данных'),docLink(d));
+    });
+    return {versions,fields};
+}
+async function documentPage() {
+    const card = el('article',{class:'auth legal-page'},brand(),el('h1',{},'Документы BizIT'),el('a',{href:'/'},'Вернуться в BizIT'));
+    root.replaceChildren(el('div',{class:'gate'},el('div',{class:'gate-theme'},themeButton()),card));
+    const parts=location.pathname.split('/').filter(Boolean);
+    try {
+        if(parts.length===3) {
+            const d=await api('/documents/'+encodeURIComponent(parts[1])+'/'+encodeURIComponent(parts[2]));
+            card.append(el('h2',{},d.title),txt('Редакция '+d.version+' · действует с '+new Date(d.effective_at).toLocaleString('ru-RU')),el('div',{class:'legal-text'},d.text),el('a',{href:'/documents'},'Все документы'));
+        } else {
+            const state=await api('/documents');
+            if(!state.available)card.append(txt('Документы ещё не опубликованы.'));
+            for(const d of state.documents)card.append(docLink(d),txt('Действует с '+new Date(d.effective_at).toLocaleString('ru-RU')));
+        }
+        if(me) {
+            const state=await api('/me/documents');
+            card.append(el('h2',{},'Мои подтверждения'));
+            for(const d of state.accepted)card.append(docLink(d),txt('Подтверждено '+new Date(d.accepted_at).toLocaleString('ru-RU')));
+            if(!state.accepted.length)card.append(txt('Подтверждений пока нет.'));
+        }
+    } catch(e) {card.append(txt(e.message))}
+}
+async function consentGate(card,error) {
+    card.append(el('h1',{},'Подтвердите документы BizIT'),documentsLink(),error,btn('Выйти',wrap(logout)));
+    const state=await api('/me/documents');
+    if(!state.available){card.append(txt('Документы ещё не опубликованы. Рабочий кабинет недоступен.'));return;}
+    const {versions,fields}=checks(state.required);
+    const form=el('form',{class:'auth'},...fields,el('button',{type:'submit',class:'primary'},'Подтвердить'));
+    form.addEventListener('submit',async e=>{
+        e.preventDefault(); const submit=form.querySelector('button');submit.disabled=true;
+        try{me=await api('/me/documents','POST',{versions});await start()}
+        catch(err){if(err.documentsChanged){gate();const n=document.querySelector('#error');if(n)n.textContent=err.message}else error.textContent=err.message;submit.disabled=false;}
+    });
+    card.insertBefore(form,error);
+}
 function gate() {
     renderVersion++;
     disposeComposer();
@@ -179,7 +224,8 @@ function gate() {
     const error = el('div', {id:'error', class:'error', role:'alert'});
     const card = el('div', {class:'auth'}, brand());
     root.replaceChildren(el('div', {class:'gate'}, el('div', {class:'gate-theme'}, themeButton()), card));
-    if (me?.role === 'unselected') {
+    if (me?.next_step === 'documents') { consentGate(card,error).catch(showError); return; }
+    if (me?.next_step === 'role') {
         const choices = el('div', {class:'auth'});
         for (const [role, label] of [['customer','Я заказчик'],['provider','Я исполнитель']]) {
             choices.append(btn(label, async () => {
@@ -187,7 +233,7 @@ function gate() {
                 controls.forEach(button => button.disabled = true);
                 try {
                     me = await api('/me/role', 'PUT', {role});
-                    await newChat();
+                    await start();
                 } catch (err) {
                     showError(err);
                 } finally {
@@ -195,7 +241,7 @@ function gate() {
                 }
             }, 'role'));
         }
-        card.append(el('h1', {}, 'Как вы хотите использовать BizIT?'), choices, error, btn('Выйти', wrap(logout)));
+        card.append(el('h1', {}, 'Как вы хотите использовать BizIT?'), choices, documentsLink(), error, btn('Выйти', wrap(logout)));
         return;
     }
     const registering = authMode === 'register';
@@ -210,10 +256,20 @@ function gate() {
         authMode = registering ? 'login' : 'register';
         gate();
     });
+    const legalFields=el('div',{class:'legal-fields'});
+    let registrationChecks={versions:{}}, registrationAvailable=false;
+    const loadRegistrationDocuments=async()=>{
+        const state=await api('/documents');
+        registrationChecks=checks(state.documents);
+        legalFields.replaceChildren(...registrationChecks.fields);
+        registrationAvailable=state.available;submit.disabled=!registrationAvailable;
+        if(!state.available)error.textContent='Документы ещё не опубликованы.';
+    };
+    if(registering){submit.disabled=true;loadRegistrationDocuments().catch(showError);}
     const form = el('form', {class:'auth'},
         registering ? label('Ваше имя', name) : null,
         label('Электронная почта', email), label(registering ? 'Пароль от 12 символов' : 'Пароль', password),
-        submit, error);
+        registering ? legalFields : null, submit, error);
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (submit.disabled) return;
@@ -222,17 +278,19 @@ function gate() {
         error.textContent = '';
         try {
             me = await api('/auth/'+authMode, 'POST', {
-                email:email.value, password:password.value, ...(registering ? {name:name.value} : {})
+                email:email.value, password:password.value, ...(registering ? {name:name.value,versions:registrationChecks.versions} : {})
             });
             await start();
         } catch (err) {
             showError(err);
+            if(registering && err.documentsChanged){registrationAvailable=false;await loadRegistrationDocuments().catch(showError);}
         } finally {
-            submit.disabled = toggle.disabled = false;
+            toggle.disabled = false;
+            submit.disabled=registering&&!registrationAvailable;
             submit.textContent = action;
         }
     });
-    card.append(el('h1', {}, registering ? 'Создайте аккаунт' : 'Войдите в BizIT'), form, toggle);
+    card.append(el('h1', {}, registering ? 'Создайте аккаунт' : 'Войдите в BizIT'), form, toggle, documentsLink());
     const labels = {yandex:'Войти через Яндекс ID', vk:'Войти через VK ID'};
     for (const provider of health?.oauth_providers || []) {
         if (!Object.hasOwn(labels, provider)) continue;
@@ -265,8 +323,8 @@ async function refresh() {
     const result = await Promise.all([api('/chats'), api('/deals')]);
     if (version === refreshVersion) [chats, deals] = result;
 }
-async function start(){if(!me||me.role==='unselected'){gate();return}await refresh();active=chats[0]?.id||null;view='chat';await render()}
-async function logout(){await api('/auth/logout','POST');me=null;active=null;chatDrafts.clear();gate()}
+async function start(){if(!me||me.next_step!=='cabinet'){history.replaceState(null,'','/'+location.hash);gate();return}history.replaceState(null,'','/cabinet/'+me.role+location.hash);await refresh();active=null;view='chat';await render()}
+async function logout(){await api('/auth/logout','POST');me=null;active=null;chatDrafts.clear();history.replaceState(null,'','/');gate()}
 async function newChat() {
     if (creatingChat) return;
     creatingChat = true;
@@ -377,6 +435,7 @@ async function render({showProjectNext = false} = {}) {
         el('div', {class:'side-heading'}, brand(), close),
         iconButton('plus', 'Новый чат', wrap(newChat), 'new-chat', true),
         history,
+        documentsLink(),
         btn(me.name+' · Мой профиль'+(deals.some(isIncomingDeal)?' • новое согласование':''), profileAction, 'account-link'));
     const backdrop = btn('Закрыть список чатов', () => toggleDrawer(false), 'drawer-backdrop');
     backdrop.tabIndex = -1;
@@ -426,7 +485,7 @@ async function render({showProjectNext = false} = {}) {
     inner.append(el('div', {id:'error', class:'error', role:'alert'}));
     if (!inChat) { await profile(inner); return; }
     if (!chatId) {
-        inner.append(el('div', {class:'welcome'}, el('h1', {}, 'Начнём?'),
+        inner.append(el('div', {class:'welcome'}, el('h1', {}, me.role==='customer'?'Кабинет заказчика':'Кабинет исполнителя'), documentsLink(), btn('Выйти',wrap(logout)),
             iconButton('plus', 'Новый чат', wrap(newChat), 'primary', true)));
         return;
     }
@@ -1997,7 +2056,7 @@ async function profile(inner) {
         customer ? null : opportunitiesPanel(), !customer && !inviteCount ? invitations : null,
         customer ? null : portfolio, proof, me.can_review_evidence ? expertReviewPanel() : null,
         registrySearch(),
-        telegramSection, btn('Выйти', wrap(logout))].filter(Boolean));
+        telegramSection, documentsLink(), btn('Выйти', wrap(logout))].filter(Boolean));
 }
 
-(async()=>{try{health=await api('/health')}catch{}try{me=await api('/me')}catch{}try{await start()}catch(e){showError(e)}})();
+(async()=>{try{health=await api('/health')}catch{}try{me=await api('/me')}catch{}try{if(location.pathname.startsWith('/documents'))await documentPage();else await start()}catch(e){showError(e)}})();
