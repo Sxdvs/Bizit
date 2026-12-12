@@ -31,14 +31,20 @@ def hypothesis_gaps(hypotheses):
     return missing
 
 
-def passport_gaps(passport):
+def passport_checks(passport):
     passport = normalize_legacy_passport(passport)
-    required = {'industry':'отрасль','process':'текущий процесс','pain':'проблема','goal':'цель',
-                'skills':'компетенции','data':'исходные данные','constraints':'ограничения'}
-    missing = [label for field,label in required.items()
-               if not passport.get(field) or (isinstance(passport[field],str) and not passport[field].strip())]
+    required = {
+        'task': {'industry':'отрасль', 'process':'текущий процесс', 'pain':'проблема', 'goal':'цель'},
+        'requirements': {'skills':'компетенции', 'data':'исходные данные', 'constraints':'ограничения'},
+    }
+    checks = {
+        section: [label for field, label in fields.items()
+                  if not passport.get(field) or (isinstance(passport[field], str) and not passport[field].strip())]
+        for section, fields in required.items()
+    }
+    metrics = checks['metrics'] = []
     if not passport.get('metrics'):
-        missing.append('измеримые критерии приёмки (KPI)')
+        metrics.append('измеримые критерии приёмки (KPI)')
     for metric in passport.get('metrics', []):
         incomplete = [
             label for field, label in (
@@ -51,18 +57,23 @@ def passport_gaps(passport):
         if metric.get('baseline') is not None and metric.get('baseline_origin','unknown') == 'unknown':
             incomplete.append('происхождение исходного значения')
         if incomplete:
-            missing.append(f"KPI «{metric['name']}» ({', '.join(incomplete)})")
+            metrics.append(f"KPI «{metric['name']}» ({', '.join(incomplete)})")
     for requirement in passport.get('requirements', []):
         if requirement.get('priority') == 'must' and not requirement.get('acceptance'):
-            missing.append(f"критерий приёмки «{requirement['title']}»")
+            checks['requirements'].append(f"критерий приёмки «{requirement['title']}»")
     hypotheses = passport.get('hypotheses', [])
-    missing.extend(hypothesis_gaps(hypotheses))
+    checks['hypotheses'] = hypothesis_gaps(hypotheses)
+    recommendation = checks['recommendation'] = []
     recommended = passport.get('recommendation_id')
     if not passport.get('recommendation_reason'):
-        missing.append('обоснование рекомендации для первой проверки')
+        recommendation.append('обоснование рекомендации для первой проверки')
     if recommended and not any(h.get('id') == recommended and h.get('constraints_fit') != 'conflict' for h in hypotheses):
-        missing.append('рекомендация без известного нарушения ограничений')
-    return missing
+        recommendation.append('рекомендация без известного нарушения ограничений')
+    return checks
+
+
+def passport_gaps(passport):
+    return [gap for gaps in passport_checks(passport).values() for gap in gaps]
 
 
 def provider_completeness(profile):

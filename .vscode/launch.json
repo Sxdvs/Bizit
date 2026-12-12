@@ -1,6 +1,6 @@
 {
   "version": "0.2.0",
   "configurations": [
-    {"name":"BizIT: backend debug", "type":"debugpy", "request":"launch", "module":"uvicorn", "args":["app.main:app","--host","127.0.0.1","--port","8000"], "cwd":"${workspaceFolder}", "envFile":"${workspaceFolder}/.env", "env":{"COOKIE_SECURE":"false","BIZIT_LOCAL_DEMO":"false"}, "console":"integratedTerminal", "justMyCode":true}
+    {"name":"BizIT: backend debug", "type":"debugpy", "request":"launch", "module":"uvicorn", "args":["app.main:app","--host","127.0.0.1","--port","8001"], "cwd":"${workspaceFolder}", "envFile":"${workspaceFolder}/.env", "env":{"COOKIE_SECURE":"false","BIZIT_LOCAL_DEMO":"false","BIZIT_LOCAL_HTTP_ORIGIN":"http://127.0.0.1:8001"}, "console":"integratedTerminal", "justMyCode":true}
   ]
 }

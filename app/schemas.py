@@ -384,6 +384,18 @@ class DealTermsUpdate(BaseModel):
     terms: DealTerms
 
 
+class TermsApproval(StructuredEntry):
+    terms_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    acknowledged: Literal[True]
+
+    @model_validator(mode='before')
+    @classmethod
+    def require_explicit_action(cls, body):
+        if isinstance(body, dict) and body.get('acknowledged') is not True:
+            raise ValueError('Подтвердите эту редакцию явно')
+        return body
+
+
 class PilotStart(StructuredEntry):
     terms_version: int=Field(ge=1,strict=True)
 
@@ -417,3 +429,6 @@ class PilotReview(StructuredEntry):
     decision: Literal['accept','changes','reject']
     comment: Description
     evidence_reviewed: bool=False
+    criterion_judgments: dict[str, Literal['pass','fail','not_measured','not_applicable']]|None = Field(
+        default=None, max_length=10,
+    )

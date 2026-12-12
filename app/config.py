@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()
@@ -19,6 +20,12 @@ EVIDENCE_REVIEWER_EMAILS = frozenset(
     email.strip().casefold() for email in os.getenv('EVIDENCE_REVIEWER_EMAILS', '').split(',') if email.strip()
 )
 BIZIT_LOCAL_DEMO = os.getenv('BIZIT_LOCAL_DEMO', 'false').lower() == 'true'
+_roadmap_stage = os.getenv('BIZIT_ROADMAP_STAGE', '0')
+BIZIT_ROADMAP_STAGE = int(_roadmap_stage) if _roadmap_stage in {'4', '5', '6', '7'} else 0
+BIZIT_MOCK_SECRET = os.getenv('BIZIT_MOCK_SECRET', '')
+BIZIT_DISPUTE_REVIEWERS = frozenset(
+    email.strip().casefold() for email in os.getenv('BIZIT_DISPUTE_REVIEWERS', '').split(',') if email.strip()
+)
 APP_ENV = os.getenv('APP_ENV','development').lower()
 
 POLZA_TTS_MODEL = os.getenv('POLZA_TTS_MODEL', 'elevenlabs/eleven-v4').strip()
@@ -34,7 +41,10 @@ TELEGRAM_RUN_CRON = os.getenv('BIZIT_TELEGRAM_RUN_CRON', '').lower() == 'true'
 TELEGRAM_WEB_URL = os.getenv('TELEGRAM_WEB_URL', '').rstrip('/')
 TELEGRAM_LOOPBACK_URL = os.getenv('BIZIT_TELEGRAM_LOOPBACK_URL', '')
 
-OAUTH_PUBLIC_ORIGIN = os.getenv('OAUTH_PUBLIC_ORIGIN', 'http://127.0.0.1:8000').strip().rstrip('/')
+OAUTH_PUBLIC_ORIGIN = os.getenv('OAUTH_PUBLIC_ORIGIN', 'http://127.0.0.1:8001').strip().rstrip('/')
+_local_http_origin = os.getenv('BIZIT_LOCAL_HTTP_ORIGIN', '')
+if _local_http_origin and re.fullmatch(r'https?://(?:localhost|127[.]0[.]0[.]1|\[::1\])(?::[0-9]+)?', OAUTH_PUBLIC_ORIGIN):
+    OAUTH_PUBLIC_ORIGIN = _local_http_origin
 YANDEX_CLIENT_ID = os.getenv('YANDEX_CLIENT_ID', '').strip()
 YANDEX_CLIENT_SECRET = os.getenv('YANDEX_CLIENT_SECRET', '').strip()
 VK_CLIENT_ID = os.getenv('VK_CLIENT_ID', '').strip()

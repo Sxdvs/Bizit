@@ -1,5 +1,7 @@
 from fastapi.testclient import TestClient
 from app.main import app
+from app.db import SessionLocal
+from app.models import Project
 from test_core import H, create
 from stage2_support import invoice_fixture, confirm_project, ACK
 from test_assistant import mock_http, chat_response
@@ -8,7 +10,12 @@ from test_assistant import mock_http, chat_response
 def test_stage2_sources_and_confirmation_revision():
     with TestClient(app) as a, TestClient(app) as b:
         create(a,'customer'); create(b,'customer')
+        assert a.get('/api/projects').json() == []
         cid=a.post('/api/chats',headers=H).json()['id']; path=f'/api/chats/{cid}/passport'
+        original, = a.get('/api/projects').json()
+        assert original['chat_id'] == cid and original['version'] == 0
+        assert set(original['passport_sections']) == {'task','requirements','metrics','hypotheses','recommendation'}
+        assert not any(original['passport_sections'].values())
         p=invoice_fixture()
         for invalid in ('unknown_id','wrong_url'):
             bad=invoice_fixture(); ref=bad['hypotheses'][0]['source_refs'][0]
@@ -17,7 +24,9 @@ def test_stage2_sources_and_confirmation_revision():
             assert a.put(path,headers=H,json=bad).status_code==422
         r=a.put(path+'?version=0',headers=H,json=p); assert r.status_code==200,r.text
         project=r.json(); endpoint=f"/api/projects/{project['id']}"; v=project['version']; confirm=endpoint+f'/confirm?version={v}'
+        assert project['id'] == original['id']
         assert project['status']=='draft' and not project['confirmation_gaps']
+        assert all(project['passport_sections'].values())
         assert a.get(endpoint+'/matches').status_code==409
         assert a.post(endpoint+'/confirm',headers=H,json=ACK).status_code==409
         assert a.post(confirm,headers=H).status_code==422
@@ -39,16 +48,25 @@ def test_stage2_sources_and_confirmation_revision():
         assert [x['passport']['decision']['hypothesis_id'] for x in history]==['H4','H1']
 
 
-def test_stage2_invalid_model_source_no_draft(monkeypatch):
+def test_stage2_invalid_model_source_leaves_new_passport_empty(monkeypatch):
     p=invoice_fixture(); p['hypotheses'][0]['source_refs'][0]['url']='https://example.test/fake'
     mock_http(monkeypatch,lambda request:chat_response(reply='draft',passport=p))
     with TestClient(app) as a:
         create(a,'customer'); cid=a.post('/api/chats',headers=H).json()['id']
+        original = a.get('/api/projects').json()
         path=f'/api/chats/{cid}/messages'
         result=a.post(path,headers=H,json={'text':'Синтетическая задача накладных'})
         assert result.status_code==503,result.text
-        assert a.get('/api/projects').json()==[]
+        assert len(original) == 1 and not any(original[0]['passport_sections'].values())
+        assert a.get('/api/projects').json() == original
         assert a.get(path).json()['messages']==[]
+        with SessionLocal() as db:
+            db.delete(db.get(Project, original[0]['id']))
+            db.commit()
+        assert a.put(f'/api/chats/{cid}/passport',headers=H,json={'goal':'Заполнить старый чат'}).status_code == 409
+        result=a.post(path,headers=H,json={'text':'Синтетическое продолжение старого диалога'})
+        assert result.status_code == 200,result.text
+        assert a.get('/api/projects').json() == []
 
 
 def test_stage2_unanswered_four_turns(monkeypatch):

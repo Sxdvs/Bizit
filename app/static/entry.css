@@ -1,0 +1,121 @@
+@font-face {
+    font-family: Montserrat;
+    src: url('/static/fonts/montserrat-variable.ttf') format('truetype');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+.branded-gate {
+    --entry-font: Montserrat, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --entry-bg: #f7f7f8;
+    --entry-card: #fff;
+    --entry-border: #dcdcdc;
+    --entry-input-border: #999;
+    --entry-button: #ac343b;
+    --entry-button-hover: #922b32;
+    background: var(--entry-bg);
+    font-family: var(--entry-font);
+    padding: 56px 28px 28px;
+}
+[data-theme="dark"] .branded-gate {
+    --entry-bg: #000;
+    --entry-card: #171717;
+    --entry-border: #333334;
+    --entry-input-border: #5b5b5b;
+}
+.gate-layout {
+    width: min(1096px, 100%);
+    display: grid;
+    grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
+    gap: 24px;
+    min-height: min(616px, calc(100dvh - 84px));
+}
+.gate-hero, .gate-form { border: 1px solid var(--entry-border); border-radius: 12px; }
+.gate-hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: clamp(26px, 4vw, 52px);
+    background: #171717;
+    border-color: #333334;
+    color: #fff;
+}
+.gate-hero::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    width: 370px;
+    aspect-ratio: 1;
+    inset: auto -142px -150px auto;
+    border: 1px solid #5b5b5b;
+    border-radius: 80px;
+    transform: rotate(30deg);
+    pointer-events: none;
+}
+.gate-hero .brand { display: block; font: 700 32px/1 var(--entry-font); letter-spacing: -.06em; }
+.gate-hero .brand::before { display: none; }
+.gate-hero .brand::after {
+    content: '';
+    display: block;
+    width: 28px;
+    height: 4px;
+    margin-top: 9px;
+    background: #cc424c;
+    border-radius: 999px;
+}
+.gate-hero h2 {
+    margin: clamp(24px, 4vw, 36px) 0 0;
+    max-width: 13ch;
+    font: 700 clamp(32px, 4.25vw, 56px)/1.07 var(--entry-font);
+    letter-spacing: -.05em;
+}
+.gate-hero p { color: #b5b5b5; max-width: 38ch; margin: 16px 0 0; font-size: .96rem; }
+.gate-mascot {
+    --bizai-size: 148px;
+    display: grid;
+    justify-items: center;
+    align-self: flex-end;
+    margin-top: auto;
+    padding-top: 16px;
+}
+.gate-mascot small { color: #b5b5b5; font-weight: 600; }
+.gate-form {
+    min-width: 0;
+    width: 100%;
+    align-content: center;
+    gap: 18px;
+    padding: clamp(24px, 4vw, 48px);
+    background: var(--entry-card);
+}
+.gate-form h1 { margin: 0; font-size: clamp(25px, 3.2vw, 36px); letter-spacing: -.04em; }
+.gate-form form { width: 100%; gap: 16px; }
+.gate-form .field { font-weight: 550; }
+.gate-form :is(input:not([type="checkbox"]), button) {
+    min-height: 48px;
+    border-radius: 12px;
+    border-color: var(--entry-input-border);
+}
+.gate-form input:not([type="checkbox"]) { background: var(--entry-bg); }
+.gate-form button:not(.primary) { background: var(--entry-card); }
+.gate-form .primary { background: var(--entry-button); color: #fff; border-color: transparent; }
+.gate-form .primary:hover { background: var(--entry-button-hover); }
+.gate-form > a, .gate-form > p { font-size: .8rem; }
+.gate-form > p { margin: 0; }
+
+@media (max-width: 760px) {
+    .branded-gate { padding: 62px 14px 22px; }
+    .gate-layout { grid-template-columns: minmax(0, 1fr); max-width: 480px; min-height: 0; gap: 14px; }
+    .gate-hero { padding: 22px; }
+    .gate-hero h2 { font-size: clamp(29px, 8vw, 36px); margin-top: 14px; }
+    .gate-hero p { max-width: 25ch; font-size: .82rem; padding-inline-end: 10px; }
+    .gate-mascot { --bizai-size: 68px; position: absolute; inset: auto 11px 11px auto; padding: 0; }
+    .gate-mascot small { display: none; }
+    .gate-form { padding: 22px; }
+}
+@media (max-width: 380px) {
+    .gate-mascot { display: none; }
+}

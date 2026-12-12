@@ -1,0 +1,291 @@
+{
+  "version": "bizit-dispatch-weights-v1.0",
+  "status": "synthetic_validated_mvp_candidate",
+  "unit": "basis_points",
+  "scale": 10000,
+  "score_range": [
+    0,
+    1
+  ],
+  "higher_is_better": true,
+  "profiles": {
+    "economy": {
+      "technical_skills": 510,
+      "portfolio_similarity": 360,
+      "tech_compatibility": 409,
+      "complexity_fit": 460,
+      "ready_solution": 331,
+      "industry_experience": 330,
+      "process_experience": 342,
+      "project_scale_fit": 266,
+      "industry_requirements": 361,
+      "verified_skills": 416,
+      "budget_fit": 244,
+      "price_value": 504,
+      "pay_per_effort": 593,
+      "economic_attractiveness": 557,
+      "maintenance_cost": 232,
+      "capacity": 393,
+      "delivery_speed": 327,
+      "response_speed": 378,
+      "activity": 362,
+      "low_competition": 317,
+      "successful_orders": 391,
+      "low_cancellation_risk": 459,
+      "on_time_delivery": 407,
+      "acceptance_probability": 538,
+      "quality": 513
+    },
+    "balanced": {
+      "technical_skills": 517,
+      "portfolio_similarity": 372,
+      "tech_compatibility": 424,
+      "complexity_fit": 458,
+      "ready_solution": 312,
+      "industry_experience": 326,
+      "process_experience": 325,
+      "project_scale_fit": 261,
+      "industry_requirements": 361,
+      "verified_skills": 396,
+      "budget_fit": 237,
+      "price_value": 383,
+      "pay_per_effort": 603,
+      "economic_attractiveness": 523,
+      "maintenance_cost": 239,
+      "capacity": 394,
+      "delivery_speed": 379,
+      "response_speed": 374,
+      "activity": 387,
+      "low_competition": 322,
+      "successful_orders": 417,
+      "low_cancellation_risk": 452,
+      "on_time_delivery": 401,
+      "acceptance_probability": 531,
+      "quality": 606
+    },
+    "urgent": {
+      "technical_skills": 514,
+      "portfolio_similarity": 355,
+      "tech_compatibility": 424,
+      "complexity_fit": 451,
+      "ready_solution": 324,
+      "industry_experience": 330,
+      "process_experience": 352,
+      "project_scale_fit": 268,
+      "industry_requirements": 380,
+      "verified_skills": 366,
+      "budget_fit": 242,
+      "price_value": 279,
+      "pay_per_effort": 594,
+      "economic_attractiveness": 532,
+      "maintenance_cost": 221,
+      "capacity": 392,
+      "delivery_speed": 578,
+      "response_speed": 347,
+      "activity": 380,
+      "low_competition": 330,
+      "successful_orders": 425,
+      "low_cancellation_risk": 440,
+      "on_time_delivery": 439,
+      "acceptance_probability": 526,
+      "quality": 511
+    }
+  },
+  "criteria": [
+    {
+      "id": "technical_skills",
+      "name": "Технические компетенции",
+      "group": "technical",
+      "definition": "Покрытие необходимых навыков сверх обязательного минимума"
+    },
+    {
+      "id": "portfolio_similarity",
+      "name": "Семантическая близость портфолио",
+      "group": "technical",
+      "definition": "Сходство с задачей подтверждённых кейсов"
+    },
+    {
+      "id": "tech_compatibility",
+      "name": "Совместимость технологий",
+      "group": "technical",
+      "definition": "Совместимость с используемыми системами и интеграциями"
+    },
+    {
+      "id": "complexity_fit",
+      "name": "Соответствие сложности",
+      "group": "technical",
+      "definition": "Соответствие сложности опыту и размеру команды"
+    },
+    {
+      "id": "ready_solution",
+      "name": "Готовое решение",
+      "group": "technical",
+      "definition": "Наличие готового применимого модуля"
+    },
+    {
+      "id": "industry_experience",
+      "name": "Отраслевой опыт",
+      "group": "industry",
+      "definition": "Подтверждённый опыт отрасли"
+    },
+    {
+      "id": "process_experience",
+      "name": "Опыт бизнес-процесса",
+      "group": "industry",
+      "definition": "Опыт аналогичного бизнес-процесса"
+    },
+    {
+      "id": "project_scale_fit",
+      "name": "Масштаб прошлых проектов",
+      "group": "industry",
+      "definition": "Сопоставимость масштаба предыдущих проектов"
+    },
+    {
+      "id": "industry_requirements",
+      "name": "Отраслевые требования",
+      "group": "industry",
+      "definition": "Отраслевые знания сверх обязательных требований"
+    },
+    {
+      "id": "verified_skills",
+      "name": "Подтверждённость компетенций",
+      "group": "industry",
+      "definition": "Степень подтверждённости навыков"
+    },
+    {
+      "id": "budget_fit",
+      "name": "Бюджетная совместимость",
+      "group": "economics",
+      "definition": "Запас бюджета при соблюдении предельной суммы"
+    },
+    {
+      "id": "price_value",
+      "name": "Стоимость услуг",
+      "group": "economics",
+      "definition": "Низкая фактическая стоимость относительно сопоставимых предложений"
+    },
+    {
+      "id": "pay_per_effort",
+      "name": "Вознаграждение на трудозатраты",
+      "group": "economics",
+      "definition": "Фактическое согласованное вознаграждение исполнителя за единицу трудозатрат"
+    },
+    {
+      "id": "economic_attractiveness",
+      "name": "Экономическая привлекательность",
+      "group": "economics",
+      "definition": "Предпочтительность коммерческих условий для исполнителя"
+    },
+    {
+      "id": "maintenance_cost",
+      "name": "Стоимость сопровождения",
+      "group": "economics",
+      "definition": "Низкая ожидаемая стоимость сопровождения"
+    },
+    {
+      "id": "capacity",
+      "name": "Свободные ресурсы",
+      "group": "dynamic",
+      "definition": "Доступная мощность в допустимый период"
+    },
+    {
+      "id": "delivery_speed",
+      "name": "Скорость выполнения",
+      "group": "dynamic",
+      "definition": "Ожидаемая скорость завершения при соблюдении критериев приёмки"
+    },
+    {
+      "id": "response_speed",
+      "name": "Скорость ответа",
+      "group": "dynamic",
+      "definition": "Вероятность быстрого ответа"
+    },
+    {
+      "id": "activity",
+      "name": "Активность",
+      "group": "dynamic",
+      "definition": "Актуальность статуса и доступности"
+    },
+    {
+      "id": "low_competition",
+      "name": "Низкая конкуренция",
+      "group": "dynamic",
+      "definition": "Низкий конкурирующий спрос на исполнителя"
+    },
+    {
+      "id": "successful_orders",
+      "name": "Успешные заказы",
+      "group": "reliability",
+      "definition": "Сглаженная доля успешно завершённых заказов"
+    },
+    {
+      "id": "low_cancellation_risk",
+      "name": "Низкий риск отмены",
+      "group": "reliability",
+      "definition": "Сглаженная вероятность отсутствия отмены после принятия"
+    },
+    {
+      "id": "on_time_delivery",
+      "name": "Соблюдение сроков",
+      "group": "reliability",
+      "definition": "Сглаженная доля выполнения в срок"
+    },
+    {
+      "id": "acceptance_probability",
+      "name": "Вероятность принятия (история)",
+      "group": "reliability",
+      "definition": "Сглаженная вероятность принятия похожего заказа"
+    },
+    {
+      "id": "quality",
+      "name": "Качество проектов",
+      "group": "reliability",
+      "definition": "Подтверждённое качество результата по критериям приёмки"
+    }
+  ],
+  "context_mix": {
+    "inputs": [
+      "economy",
+      "balanced",
+      "urgent"
+    ],
+    "constraints": "nonnegative; sum > 0; normalize to sum=1",
+    "default": {
+      "economy": 0,
+      "balanced": 1,
+      "urgent": 0
+    },
+    "formula": "w[k] = sum(normalized_mix[mode] * profiles[mode][k]) / 10000"
+  },
+  "dispatch_priority": {
+    "weights": {
+      "economic": 0.25,
+      "waiting": 0.41250000000000003,
+      "urgency": 0.22499999999999998,
+      "relevance": 0.11249999999999999
+    },
+    "age_guard": {
+      "age_fraction_gte": 0.75,
+      "precedence": "before normal queue; then priority desc; then oldest arrival"
+    },
+    "formula": "E = normalized actual agreed net payout / estimated effort (normalize ratio, not budget cap); W = min(1, elapsed / allowed_search_window); U = normalized urgency; R = best available relevance",
+    "wave_size": 3,
+    "exposure_penalty_per_current_wave_offer": 0.035,
+    "no_reservation": true
+  },
+  "hard_constraints": [
+    "mandatory skills and technical requirements verified",
+    "mandatory security and industry requirements verified",
+    "actual agreed price <= customer approved budget cap",
+    "predicted delivery <= agreed deadline",
+    "executor accepts and has capacity at atomic assignment",
+    "no automatic increase of price or relaxation of mandatory requirements"
+  ],
+  "missing_data": "Mandatory missing -> verification required; missing optional history -> smoothed segment prior with uncertainty flag; normalization and prior calibration require real data.",
+  "limitations": [
+    "Synthetic data, 30 days per run, 4h dispatch cycles, one slot per executor.",
+    "Price premium assumed in generator; no actual market price inferred.",
+    "Availability as hard mask; capacity feature constant in synthetic test; competition partly handled via exposure penalty.",
+    "No real asynchronous offer acceptance, partial transfer, or externally verified delivery."
+  ]
+}

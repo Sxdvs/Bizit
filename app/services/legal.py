@@ -7,6 +7,8 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from app import config, models as m
 
+LOCAL_DOCUMENTS_FILE = Path(__file__).resolve().parents[2] / 'data/legal/local.json'
+
 TITLES = {'terms': 'Пользовательское соглашение BizIT', 'privacy': 'Согласие на обработку персональных данных'}
 
 
@@ -26,8 +28,7 @@ def initialize(db):
     if config.LEGAL_DOCUMENTS_FILE:
         rows = json.loads(Path(config.LEGAL_DOCUMENTS_FILE).read_text(encoding='utf-8'))
     elif config.APP_ENV == 'development' or config.BIZIT_LOCAL_DEMO:
-        rows = [dict(kind=k, version='demo-1', effective_at='2026-01-01T00:00:00',
-                     text='ТЕСТОВАЯ РЕДАКЦИЯ. '+title+'. Только для синтетических данных. Не является юридическим документом.') for k,title in TITLES.items()]
+        rows = json.loads(LOCAL_DOCUMENTS_FILE.read_text(encoding='utf-8'))
     else:
         rows = []
     for row in rows:

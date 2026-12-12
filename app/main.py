@@ -20,12 +20,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DBSession
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, InvalidHashError
-from app import config, models as m, schemas as s, telegram
+from app import LOCAL_WORKSPACE_ID, config, models as m, schemas as s, telegram
 from app.db import Base, SessionLocal, engine, get_db
 from app.services import assessment, attachments, auth, avatars, chat_files, context, deals as deal_policy, interview, llm, matching, oauth, pilots, private_files, registry, tts, legal
 from app.services.auth import COOKIE, digest, get_user, get_session_user
 from app.sandbox import router as sandbox_router
 from app import evidence
+from app.roadmap import common as roadmap, dispatch, execution, matching as smart_matching, models as rm, reputation
 
 speech_prefetches: dict[str, asyncio.Task] = {}
 
@@ -36,14 +37,27 @@ def initialize_data():
         registry.import_catalog(db)
 
 
+async def smart_worker():
+    while True:
+        try:
+            await run_in_threadpool(dispatch.sweep_once)
+        except Exception as error:
+            log.error('Local dispatch sweep failed: %s', type(error).__name__)
+        await asyncio.sleep(2)
+
+
 @asynccontextmanager
 async def lifespan(app):
     initialize_data()
     bot_settings = telegram.settings() if config.TELEGRAM_RUN_LOCAL else None
     worker = asyncio.create_task(telegram.run(bot_settings)) if bot_settings else None
+    local_dispatch = asyncio.create_task(smart_worker()) if roadmap.enabled(5) else None
     try:
         yield
     finally:
+        if local_dispatch:
+            local_dispatch.cancel()
+            await asyncio.gather(local_dispatch, return_exceptions=True)
         pending_speech = list(speech_prefetches.values())
         for task in pending_speech:
             task.cancel()
@@ -58,13 +72,17 @@ app.mount('/static',StaticFiles(directory=static),name='static')
 app.include_router(sandbox_router)
 app.include_router(telegram.router)
 app.include_router(evidence.router)
+app.include_router(dispatch.router)
+app.include_router(execution.router)
+app.include_router(reputation.router)
 ph=PasswordHasher()
 DUMMY_PASSWORD_HASH = ph.hash(token_urlsafe(32))
 log=logging.getLogger('uvicorn.error')
 logging.getLogger('uvicorn.access').addFilter(oauth.CallbackLogFilter())
 @app.middleware('http')
 async def safety(request,call_next):
-    if request.url.path.startswith('/api/') and request.method not in ('GET','HEAD','OPTIONS'):
+    signed_mock_webhook = request.url.path == '/api/payment/webhooks/mock'
+    if request.url.path.startswith('/api/') and request.method not in ('GET','HEAD','OPTIONS') and not signed_mock_webhook:
         origin = request.headers.get('origin')
         if request.headers.get('x-bizit-request') != '1' or (
             origin is not None and origin != str(request.base_url).rstrip('/')
@@ -90,7 +108,18 @@ async def safety(request,call_next):
 @app.get('/')
 def index(): return FileResponse(static/'index.html')
 @app.get('/api/health')
-def health(db:DBSession=Depends(get_db)): return {'status':'ok','ai_configured':llm.configured(),'speech_enabled':speech_enabled(),'telegram_enabled':bool(telegram.settings()),'stage':'starter','local_demo':config.BIZIT_LOCAL_DEMO,'oauth_providers':oauth.enabled() if legal.status(db)['available'] else []}
+def health(request: Request, db: DBSession=Depends(get_db)):
+    state = {
+        'status': 'ok', 'ai_configured': llm.configured(), 'speech_enabled': speech_enabled(),
+        'telegram_enabled': bool(telegram.settings()), 'stage': 'starter',
+        'roadmap_stage': config.BIZIT_ROADMAP_STAGE if roadmap.enabled(4) else 0,
+        'local_demo': config.BIZIT_LOCAL_DEMO,
+        'oauth_providers': oauth.enabled() if legal.status(db)['available'] else [],
+    }
+    workspace = request.headers.get('X-BizIT-Workspace', '')
+    if workspace and request.client and request.client.host == '127.0.0.1' and config.APP_ENV == 'development':
+        state['same_workspace'] = workspace.isascii() and compare_digest(workspace, LOCAL_WORKSPACE_ID)
+    return state
 def public_user(u, db):
     next_step = legal.step(db,u)
     if next_step != 'cabinet':
@@ -103,7 +132,8 @@ def public_user(u, db):
         if business:
             profile = {'company': business.company, 'industry': business.industry}
     result = {'id':u.id,'name':u.name,'email':u.email,'role':u.role,'profile':profile,
-              'can_review_evidence':evidence.can_review(u), 'next_step':next_step}
+              'can_review_evidence':evidence.can_review(u), 'next_step':next_step,
+              'can_review_disputes':roadmap.enabled(6) and u.email.casefold() in config.BIZIT_DISPUTE_REVIEWERS}
     revision = db.scalar(select(m.UserAvatar.revision).where(m.UserAvatar.user_id == u.id))
     result['avatar_url'] = '/api/me/avatar?v='+revision if revision else None
     if u.role == 'provider':
@@ -124,7 +154,7 @@ def register(body:s.Register,request:Request,response:Response,db:DBSession=Depe
     if not body.name.strip():
         raise HTTPException(422, 'Введите имя')
     email = body.email.casefold().strip()
-    if email in config.EVIDENCE_REVIEWER_EMAILS or email.endswith(oauth.ALIAS_SUFFIX):
+    if email in (config.EVIDENCE_REVIEWER_EMAILS | config.BIZIT_DISPUTE_REVIEWERS) or email.endswith(oauth.ALIAS_SUFFIX):
         raise HTTPException(409,'Этот адрес зарезервирован')
     u=m.User(name=body.name.strip(),email=email,password_hash=ph.hash(body.password),profile={})
     db.add(u)
@@ -333,13 +363,16 @@ def chat_out(c):
     return data
 def project_out(p, db):
     passport = s.normalize_legacy_passport(p.passport)
-    gaps = (assessment.passport_gaps(passport) + registry.passport_source_gaps(db, passport)
-            if p.status == 'draft' else [])
+    smart = db.get(rm.SmartProject, p.id) is not None
+    checks = assessment.passport_checks(passport)
+    checks['hypotheses'].extend(registry.passport_source_gaps(db, passport))
+    gaps = [gap for section in checks.values() for gap in section] if p.status == 'draft' else []
     chat = db.get(m.Chat, p.chat_id) if p.status == 'draft' else None
     conflicts = bool(chat and chat.context.get('conflicts'))
     return {'id':p.id,'chat_id':p.chat_id,'passport':passport,'version':p.version,'status':p.status,
             'passport_status':'needs_clarification' if p.status == 'draft' and (gaps or conflicts) else p.status,
-            'confirmation_gaps':gaps}
+            'confirmation_gaps':gaps, 'passport_sections':{key: not missing for key, missing in checks.items()},
+            'smart_matching':smart}
 
 
 def validated_manual_passport(body, db):
@@ -405,6 +438,8 @@ def create_owned_chat(user, db, chat_id=None):
     db.add(chat)
     db.flush()
     db.add(m.ChatMember(chat_id=chat.id, user_id=user.id))
+    if kind == 'diagnostic':
+        db.add(m.Project(owner_id=user.id, chat_id=chat.id, passport={}, version=0))
     return chat
 
 
@@ -425,7 +460,10 @@ def delete_chat(cid: str, u: m.User = Depends(get_user), db: DBSession = Depends
     project = db.scalar(select(m.Project).where(m.Project.chat_id == cid))
     db.execute(delete(m.Message).where(m.Message.chat_id == cid))
     db.execute(delete(m.ChatMember).where(m.ChatMember.chat_id == cid))
-    if project:
+    if project and project.version == 0 and not project.passport:
+        db.delete(project)
+        db.flush()
+    elif project:
         # Older databases require a chat FK on a project. Move business state off the deleted ID.
         anchor = m.Chat(owner_id=u.id, kind='deleted', title='Связанная задача',
                         context={key: value for key, value in chat.context.items() if key != 'conversation'})
@@ -746,7 +784,7 @@ async def send(cid:str,body:s.TextIn,u:m.User=Depends(get_user),db:DBSession=Dep
     reply_count = db.scalar(select(func.count()).select_from(m.Message).where(
         m.Message.chat_id == cid,m.Message.role == 'assistant',
     ))
-    diagnostic_draft = c.kind == 'diagnostic' and prompt_context['status'] != 'confirmed'
+    diagnostic_draft = c.kind == 'diagnostic' and project is not None and project.status == 'draft'
     interview_state = c.context.get('interview', {})
     model_context['offer_choices'] = c.kind == 'scoring' and llm.offer_choices(prompt_context,reply_count,body.text)
     if diagnostic_draft:
@@ -821,7 +859,7 @@ async def send(cid:str,body:s.TextIn,u:m.User=Depends(get_user),db:DBSession=Dep
             db.commit()
             return JSONResponse({'detail':'AI предложил некорректный паспорт или ссылку вне реестра. Повторите запрос.',
                                  'retryable':True}, status_code=503)
-    if not last_message_id and not project:
+    if not last_message_id and (not project or project.version == 0):
         c.title = ' '.join(body.text.split())[:64]
     user_message.created_at = m.now()
     reply = m.Message(id=str(uuid4()), chat_id=cid, role='assistant', text=answer.reply,
@@ -838,10 +876,7 @@ async def send(cid:str,body:s.TextIn,u:m.User=Depends(get_user),db:DBSession=Dep
     if merged_passport is not None:
         c.context = merged_passport
         passport = c.context['passport']
-        if not project:
-            project = m.Project(owner_id=u.id,chat_id=cid,passport=passport)
-            db.add(project)
-        elif project.passport != passport:
+        if project.passport != passport:
             project.passport = passport
             project.version += 1
     if diagnostic_draft:
@@ -854,10 +889,10 @@ async def send(cid:str,body:s.TextIn,u:m.User=Depends(get_user),db:DBSession=Dep
         if show_report:
             state['report_ids'] = [*state.get('report_ids', []), reply.id]
             # Even an unanswered interview leaves a real, editable draft instead of invented facts.
-            if project is None:
+            if project.version == 0:
                 passport = s.Passport.model_validate(prompt_context['passport']).model_dump()
-                project = m.Project(owner_id=u.id,chat_id=cid,passport=passport)
-                db.add(project)
+                project.passport = passport
+                project.version = 1
                 c.context = {**c.context,'passport':passport,'source':'ai_draft','field_sources':{}}
         c.context = {**c.context, 'interview':state}
     if answer.provider is not None:
@@ -894,14 +929,13 @@ def save_manual_passport(cid:str,body:s.Passport,version:int|None=None,u:m.User=
     if not c or c.kind != 'diagnostic':
         raise HTTPException(404, 'Чат не найден')
     p=db.scalar(select(m.Project).where(m.Project.chat_id==cid))
-    if version is not None and version != (p.version if p else 0):
+    if not p:
+        raise HTTPException(409, 'Нажмите «Новый чат», чтобы создать паспорт проекта')
+    if version is not None and version != p.version:
         raise HTTPException(409, 'Версия паспорта изменилась. Обновите чат.')
-    if p and p.status!='draft': raise HTTPException(409,'Откройте новую редакцию подтверждённой задачи')
+    if p.status!='draft': raise HTTPException(409,'Откройте новую редакцию подтверждённой задачи')
     passport=validated_manual_passport(body, db)
-    if p:
-        p.passport=passport; p.version+=1
-    else:
-        p=m.Project(owner_id=u.id,chat_id=cid,passport=passport); db.add(p)
+    p.passport=passport; p.version+=1
     c.context=context.manual_passport(passport, c.context)
     db.commit(); return project_out(p, db)
 @app.get('/api/projects')
@@ -985,6 +1019,8 @@ def project_versions(pid:str,u:m.User=Depends(get_user),db:DBSession=Depends(get
 @app.post('/api/projects/{pid}/publish')
 def publish_project(pid:str,body:s.ProjectPublication,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     p = own_project(db,u,pid)
+    if db.get(rm.SmartProject, p.id):
+        roadmap.fail(409, 'USE_DISPATCH', 'Отправьте ограниченное описание через Smart Matching')
     lock_project(db,p)
     if p.status != 'confirmed' or p.version != body.version:
         raise HTTPException(409,'Подтвердите текущую версию задачи')
@@ -1057,12 +1093,21 @@ def match_view(db, p, outcome):
 @app.get('/api/projects/{pid}/matches')
 def matches(pid:str,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     p = own_project(db,u,pid)
+    if db.get(rm.SmartProject, p.id):
+        return smart_matching.read_run(db, p)
     outcome, _ = evaluate_matches(db,p,'balanced')
     return outcome['top']
 
 @app.post('/api/projects/{pid}/matches',status_code=201)
-def run_matching(pid:str,body:s.MatchRequest,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
+def run_matching(pid:str,body:s.MatchRequest|smart_matching.SmartMatchRequest,key:dispatch.Key=None,
+                 u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     p = own_project(db,u,pid)
+    if db.get(rm.SmartProject, p.id):
+        if not isinstance(body, smart_matching.SmartMatchRequest):
+            roadmap.fail(422, 'SMART_PIPELINE_REQUIRED', 'Выберите режим Smart Matching')
+        return smart_matching.run(db, p, u.id, body, key, evaluate_matches)
+    if isinstance(body, smart_matching.SmartMatchRequest):
+        roadmap.fail(404, 'SMART_INPUT_UNAVAILABLE', 'Для задачи пока нет подтверждённого источника Smart Matching')
     lock_project(db,p)
     if p.version != body.version:
         raise HTTPException(409,'Версия паспорта изменилась. Обновите чат.')
@@ -1123,6 +1168,8 @@ def ensure_provider_fit(project, provider, priority='balanced'):
 @app.post('/api/deals',status_code=201)
 def invite(body:s.Invite,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     p = own_project(db,u,body.project_id)
+    if db.get(rm.SmartProject, p.id):
+        roadmap.fail(409, 'USE_DISPATCH', 'Отправьте предложение из Smart Matching')
     lock_project(db,p)
     if body.version is not None and body.version != p.version:
         raise HTTPException(409,'Версия паспорта изменилась. Повторите подбор.')
@@ -1148,6 +1195,8 @@ def apply_to_project(pid:str,body:s.PublicationConsent,u:m.User=Depends(get_user
     publication = db.get(m.ProjectPublication,pid)
     if not publication or p.status != 'confirmed' or publication.version != p.version:
         raise HTTPException(404,'Задача не найдена')
+    if db.get(rm.SmartProject, p.id):
+        roadmap.fail(404, 'NOT_FOUND', 'Задача не найдена')
     published = publication_out(publication,p)
     if body.version != publication.version or body.publication_id != published['publication_id']:
         raise HTTPException(409,'Версия задачи изменилась. Обновите ленту.')
@@ -1190,6 +1239,8 @@ def diagnostic_snapshot(db, project, cutoff=None):
 @app.post('/api/deals/{did}/accept')
 def accept(did:str,body:s.DealConsent|None=None,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     deal = locked_deal(db,u,did)
+    if deal.terms.get('smart_offer_id'):
+        roadmap.fail(404, 'NOT_FOUND', 'Приглашение или отклик не найден')
     if deal.status not in ('invited','applied'):
         raise HTTPException(409,'Приглашение или отклик уже обработаны')
     receiver = (deal.provider_id,'provider') if deal.status == 'invited' else (deal.customer_id,'customer')
@@ -1239,6 +1290,10 @@ def chat_deal(db, user, cid, *, write=False):
     deal = db.scalar(select(m.Deal).where(m.Deal.chat_id == cid))
     if not deal or user.id not in (deal.customer_id,deal.provider_id):
         raise HTTPException(404,'Условия сделки не найдены')
+    if deal.terms.get('smart_offer_id') and (user.id,user.role) not in (
+        (deal.customer_id,'customer'), (deal.provider_id,'provider')
+    ):
+        roadmap.fail(404,'NOT_FOUND','Условия сделки не найдены')
     return deal
 
 
@@ -1246,7 +1301,7 @@ def chat_deal(db, user, cid, *, write=False):
 def project_brief(cid:str,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     deal = chat_deal(db,u,cid)
     version = deal.terms['version']
-    snapshot = db.get(m.ProjectVersion,(deal.project_id,version))
+    snapshot = None if deal.terms.get('smart_offer_id') else db.get(m.ProjectVersion,(deal.project_id,version))
     chat = db.get(m.Chat,cid)
     sandbox = db.scalar(select(m.Sandbox).where(
         m.Sandbox.project_id == deal.project_id, m.Sandbox.project_version == version,
@@ -1291,16 +1346,18 @@ def terms_view(db, deal, versions=None):
     for approval in approvals:
         by_version.setdefault(approval.version,set()).add(approval.user_id)
     return {
-        'status':deal.status,
+        'status':deal.status, 'smart':bool(deal.terms.get('smart_offer_id')), 'deal_id':deal.id,
         'current_version':current.version if current else 0,
         'versions':[{
-            'version':version.version, 'terms':version.content,
+            'version':version.version, 'terms':version.content, 'hash':roadmap.digest(version.content),
+            'changed_fields': [key for key, value in version.content.items()
+                               if index == len(versions)-1 or versions[index+1].content.get(key) != value],
             'author':'customer' if version.author_id == deal.customer_id else 'provider',
             'approvals':{
                 'customer':deal.customer_id in by_version.get(version.version, ()),
                 'provider':deal.provider_id in by_version.get(version.version, ()),
             },
-        } for version in versions],
+        } for index, version in enumerate(versions)],
     }
 
 
@@ -1311,8 +1368,16 @@ def read_terms(cid:str,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
 
 
 @app.post('/api/chats/{cid}/terms',status_code=201)
-def propose_terms(cid:str,body:s.DealTermsUpdate,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
+def propose_terms(cid:str,body:s.DealTermsUpdate,key:dispatch.Key=None,
+                  u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     deal = chat_deal(db,u,cid,write=True)
+    smart = bool(deal.terms.get('smart_offer_id'))
+    command = None
+    if smart:
+        roadmap.require(5)
+        command = roadmap.replay(db,u.id,'propose_terms',key,[cid,body.model_dump()])
+        if command.result is not None:
+            return command.result
     if deal.status != 'negotiation' and not deal_policy.allowed(deal.status,'negotiation'):
         raise HTTPException(409,'На текущем этапе условия нельзя изменить')
     versions = deal_versions(db,deal)
@@ -1321,31 +1386,49 @@ def propose_terms(cid:str,body:s.DealTermsUpdate,u:m.User=Depends(get_user),db:D
     if version != body.base_version:
         raise HTTPException(409,'Появилась новая версия условий. Обновите карточку.')
     content = body.terms.model_dump()
+    if smart:
+        execution.stage6_terms(db,deal,content)
     if current and content == current.content:
-        return terms_view(db,deal,versions)
+        return roadmap.finish(db,command,terms_view(db,deal,versions))
     offered = m.DealVersion(deal_id=deal.id,version=version+1,author_id=u.id,content=content)
     db.add(offered)
     deal.status = 'negotiation'
-    db.commit()
-    return terms_view(db,deal,[offered,*versions])
+    return roadmap.finish(db,command,terms_view(db,deal,[offered,*versions]))
 
 
 @app.post('/api/chats/{cid}/terms/{version}/approve')
-def approve_terms(cid:str,version:int,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
+def approve_terms(cid:str,version:int,body:s.TermsApproval|None=None,key:dispatch.Key=None,
+                  u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     deal = chat_deal(db,u,cid,write=True)
+    smart = bool(deal.terms.get('smart_offer_id'))
+    command = None
+    if smart:
+        roadmap.require(5)
+        if body is None:
+            roadmap.fail(422,'TERMS_HASH_REQUIRED','Подтвердите показанную редакцию условий')
+        command = roadmap.replay(db,u.id,'approve_terms',key,[cid,version,body.model_dump()])
+        if command.result is not None:
+            return command.result
     versions = deal_versions(db,deal)
     if not versions or versions[0].version != version:
         raise HTTPException(409,'Подтвердите текущую версию условий')
+    if body and body.terms_hash != roadmap.digest(versions[0].content):
+        roadmap.fail(409,'TERMS_HASH_MISMATCH','Откройте актуальную редакцию условий')
     if deal.status not in ('negotiation','agreed'):
         raise HTTPException(409,'На текущем этапе условия нельзя подтвердить')
-    key = (deal.id,version,u.id)
-    if not db.get(m.DealApproval,key):
+    approval_key = (deal.id,version,u.id)
+    if not db.get(m.DealApproval,approval_key):
         db.add(m.DealApproval(deal_id=deal.id,version=version,user_id=u.id))
         other = deal.provider_id if u.id == deal.customer_id else deal.customer_id
         if db.get(m.DealApproval,(deal.id,version,other)):
             deal.status = 'agreed'
-        db.commit()
-    return terms_view(db,deal,versions)
+            if smart:
+                roadmap.event(db,'TermsVersionAgreed',deal.id,version,u.id,
+                              key=f'terms-agreed:{deal.id}:{version}',command=key,
+                              refs={'terms_version':version,'terms_hash':body.terms_hash,
+                                    'customer_approval_id':f'{deal.id}:{version}:{deal.customer_id}',
+                                    'executor_approval_id':f'{deal.id}:{version}:{deal.provider_id}'})
+    return roadmap.finish(db,command,terms_view(db,deal,versions))
 
 
 def active_pilot(db,deal):
@@ -1359,7 +1442,14 @@ def pilot_submissions(db,pilot):
 
 def pilot_out(db,deal,pilot,user):
     viewer = 'customer' if deal.customer_id == user.id else 'provider'
-    state = {'viewer':viewer,'deal_status':deal.status,'pilot':None}
+    smart = bool(deal.terms.get('smart_offer_id'))
+    state = {'viewer':viewer,'deal_status':deal.status,'pilot':None,
+             'smart':smart,'deal_id':deal.id}
+    if smart:
+        current = execution.current_terms(db,deal)
+        payment = execution.latest_payment(db,deal.id,current.version) if current else None
+        state['payment_required'] = bool(current and current.content['price_rub'])
+        state['payment_status'] = payment.status if payment else 'NOT_CONFIGURED'
     if not pilot:
         if deal.status == 'agreed':
             state['terms_version'] = db.scalar(select(func.max(m.DealVersion.version)).where(
@@ -1373,6 +1463,7 @@ def pilot_out(db,deal,pilot,user):
     for row in rows:
         attachments.setdefault(row.submission_id,[]).append({
             'metric_index':row.metric_index,'name':row.name,'media_type':row.media_type,'size':row.size,
+            'sha256':row.checksum,
             'url':f'/api/chats/{deal.chat_id}/pilot/submissions/{row.submission_id}/evidence/{row.metric_index}',
         })
     state['pilot'] = {
@@ -1397,15 +1488,23 @@ def read_pilot(cid:str,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
 
 
 @app.post('/api/chats/{cid}/pilot/start')
-def start_pilot(cid:str,body:s.PilotStart,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
+def start_pilot(cid:str,body:s.PilotStart,key:dispatch.Key=None,
+                u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     deal = chat_deal(db,u,cid,write=True)
     if deal.customer_id != u.id:
         raise HTTPException(403,'Пилот запускает заказчик')
+    smart = bool(deal.terms.get('smart_offer_id'))
+    command = None
+    if smart:
+        roadmap.require(6)
+        command = roadmap.replay(db,u.id,'pilot_start',key,[cid,body.model_dump()])
+        if command.result is not None:
+            return command.result
     previous = active_pilot(db,deal)
     if previous:
         if previous.terms_version != body.terms_version:
             raise HTTPException(409,'Пилот привязан к другой версии условий')
-        return pilot_out(db,deal,previous,u)
+        return roadmap.finish(db,command,pilot_out(db,deal,previous,u))
     versions = deal_versions(db,deal)
     if not deal_policy.allowed(deal.status,'in_progress') or not versions or versions[0].version != body.terms_version:
         raise HTTPException(409,'Согласуйте текущую версию условий перед запуском')
@@ -1415,6 +1514,8 @@ def start_pilot(cid:str,body:s.PilotStart,u:m.User=Depends(get_user),db:DBSessio
     if approved != {deal.customer_id,deal.provider_id}:
         raise HTTPException(409,'Нужны согласия двух участников')
     terms = versions[0].content
+    if smart:
+        execution.start_requirements(db,deal,versions[0])
     talent = terms['price_rub'] == 0
     if talent:
         db.execute(update(m.User).where(m.User.id == deal.provider_id).values(name=m.User.name))
@@ -1433,8 +1534,7 @@ def start_pilot(cid:str,body:s.PilotStart,u:m.User=Depends(get_user),db:DBSessio
     if talent:
         db.add(m.ActiveTalentPilot(provider_id=deal.provider_id,pilot_id=pilot.id))
     deal.status = 'in_progress'
-    db.commit()
-    return pilot_out(db,deal,pilot,u)
+    return roadmap.finish(db,command,pilot_out(db,deal,pilot,u))
 
 
 def require_pilot(db,deal):
@@ -1470,7 +1570,8 @@ def attachment_signature(files):
     return sorted((file.metric_index,file.name,file.media_type,file.checksum) for file in files)
 
 @app.post('/api/chats/{cid}/pilot/submit')
-async def submit_pilot(cid:str,request:Request,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
+async def submit_pilot(cid:str,request:Request,key:dispatch.Key=None,
+                       u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     deal = chat_deal(db,u,cid)
     if deal.provider_id != u.id:
         raise HTTPException(403,'Результат сдаёт исполнитель')
@@ -1482,6 +1583,13 @@ async def submit_pilot(cid:str,request:Request,u:m.User=Depends(get_user),db:DBS
     files = decode_pilot_attachments(body.measurements)
     deal = chat_deal(db,u,cid,write=True)
     pilot = require_pilot(db,deal)
+    smart = bool(deal.terms.get('smart_offer_id'))
+    command = None
+    if smart:
+        roadmap.require(6)
+        command = roadmap.replay(db,u.id,'pilot_submit',key,[cid,body.model_dump()])
+        if command.result is not None:
+            return command.result
     terms = db.get(m.DealVersion,(deal.id,pilot.terms_version)).content
     try:
         results = pilots.evaluate_measurements(terms['metrics'],body.measurements)
@@ -1496,7 +1604,7 @@ async def submit_pilot(cid:str,request:Request,u:m.User=Depends(get_user),db:DBS
             m.PilotEvidenceAttachment.submission_id == current.id
         ))
         if attachment_signature(previous) == attachment_signature(files):
-            return pilot_out(db,deal,pilot,u)
+            return roadmap.finish(db,command,pilot_out(db,deal,pilot,u))
     if pilot.status != 'in_progress' or revision != body.base_revision:
         raise HTTPException(409,'Результат уже обновился. Откройте актуальный пилот')
     if m.now() > pilot.due_at:
@@ -1508,8 +1616,12 @@ async def submit_pilot(cid:str,request:Request,u:m.User=Depends(get_user),db:DBS
         file.submission_id = submission.id
     db.add_all(files)
     deal.status = pilot.status = 'review'
-    db.commit()
-    return pilot_out(db,deal,pilot,u)
+    if smart:
+        roadmap.event(db,'CheckpointSubmitted',pilot.id,submission.revision,u.id,
+                      key=f'pilot-submit:{pilot.id}:{submission.revision}',command=key,
+                      refs={'terms_version':pilot.terms_version,'submission_version':submission.revision,
+                            'criterion_ids':[entry['criterion_id'] for entry in terms['checkpoints']]})
+    return roadmap.finish(db,command,pilot_out(db,deal,pilot,u))
 
 @app.get('/api/chats/{cid}/pilot/submissions/{submission_id}/evidence/{metric_index}')
 def pilot_attachment(cid:str,submission_id:str,metric_index:int,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
@@ -1532,46 +1644,76 @@ def release_talent_slot(db,deal,pilot):
 
 
 @app.post('/api/chats/{cid}/pilot/review')
-def review_pilot(cid:str,body:s.PilotReview,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
+def review_pilot(cid:str,body:s.PilotReview,key:dispatch.Key=None,
+                 u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     deal = chat_deal(db,u,cid,write=True)
     if deal.customer_id != u.id:
         raise HTTPException(403,'Результат проверяет заказчик')
     pilot = require_pilot(db,deal)
+    smart = bool(deal.terms.get('smart_offer_id'))
+    command = None
+    if smart:
+        roadmap.require(6)
+        command = roadmap.replay(db,u.id,'pilot_review',key,[cid,body.model_dump()])
+        if command.result is not None:
+            return command.result
     submissions = pilot_submissions(db,pilot)
     latest = submissions[0] if submissions else None
     if not latest or latest.id != body.submission_id:
         raise HTTPException(409,'Проверьте последнюю сдачу результата')
-    review = body.model_dump(exclude={'submission_id'})
+    review = body.model_dump(exclude={'submission_id'},exclude_none=True)
     if latest.review == review:
-        return pilot_out(db,deal,pilot,u)
+        return roadmap.finish(db,command,pilot_out(db,deal,pilot,u))
     if pilot.status != 'review' or latest.review:
         raise HTTPException(409,'Результат уже обработан')
     if body.decision == 'accept' and (not body.evidence_reviewed or not pilots.can_accept(latest.results)):
         raise HTTPException(409,'Для приёмки нужны фактические измерения, выполнение всех KPI и проверка доказательств')
+    if smart:
+        version = db.get(m.DealVersion,(deal.id,pilot.terms_version))
+        judgments = body.criterion_judgments or {}
+        checkpoints = version.content['checkpoints']
+        if set(judgments) != {item['criterion_id'] for item in checkpoints}:
+            roadmap.fail(422,'JUDGMENTS_REQUIRED','Оцените каждый согласованный критерий')
+        if body.decision == 'accept' and any(judgments[item['criterion_id']] != 'pass'
+                                             for item in checkpoints if item['required']):
+            roadmap.fail(409,'REQUIRED_CRITERION_NOT_PASSED','Подтвердите выполнение обязательных критериев')
     latest.review = review
     next_status = {'changes':'in_progress','reject':'rejected','accept':'accepted'}[body.decision]
     deal.status = pilot.status = next_status
     if next_status in ('accepted','rejected'):
         release_talent_slot(db,deal,pilot)
+        if smart and next_status == 'rejected':
+            execution.recover(db,deal)
+        elif smart:
+            execution.release(db,deal)
     if next_status == 'accepted':
+        if smart:
+            reputation.completion(db,deal,pilot,u.id)
         db.add_all(m.XPEvent(pilot_id=pilot.id,kind=kind,provider_id=deal.provider_id,points=points)
                    for kind, points in pilots.XP_AWARDS.items())
-    db.commit()
-    return pilot_out(db,deal,pilot,u)
+    return roadmap.finish(db,command,pilot_out(db,deal,pilot,u))
 
 
 @app.post('/api/chats/{cid}/pilot/cancel')
-def cancel_pilot(cid:str,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
+def cancel_pilot(cid:str,key:dispatch.Key=None,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     deal = chat_deal(db,u,cid,write=True)
     pilot = require_pilot(db,deal)
+    smart = bool(deal.terms.get('smart_offer_id'))
+    command = None
+    if smart:
+        roadmap.require(6)
+        command = roadmap.replay(db,u.id,'pilot_cancel',key,[cid])
+        if command.result is not None:
+            return command.result
     if pilot.status == 'cancelled':
-        return pilot_out(db,deal,pilot,u)
+        return roadmap.finish(db,command,pilot_out(db,deal,pilot,u))
     if not deal_policy.allowed(deal.status,'cancelled'):
         raise HTTPException(409,'Завершённый пилот нельзя отменить')
     deal.status = pilot.status = 'cancelled'
     release_talent_slot(db,deal,pilot)
-    db.commit()
-    return pilot_out(db,deal,pilot,u)
+    if smart:
+        execution.recover(db,deal)
+    return roadmap.finish(db,command,pilot_out(db,deal,pilot,u))
 
 
 @app.get('/api/me/xp')

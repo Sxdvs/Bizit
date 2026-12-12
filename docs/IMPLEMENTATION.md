@@ -2,7 +2,7 @@
 
 ## Локальный приоритет
 
-SQLite, Python venv, Uvicorn `--reload`, HTML/CSS/JS. Быстрый запуск `start.bat` / `bash start.sh`, отдельный `--demo`. PostgreSQL/Alembic и VPS release gate перед внешним запуском. Docker необязателен. Сначала работоспособность локального сквозного сценария; далее `docs/RELEASE_GATE.md`.
+SQLite, Python venv, Uvicorn `--reload`, HTML/CSS/JS. Быстрый запуск `start.bat` / `bash start.sh`. PostgreSQL/Alembic и VPS release gate перед внешним запуском. Сначала работоспособность локального сквозного сценария; далее `docs/RELEASE_GATE.md`.
 
 ## Цель и границы
 

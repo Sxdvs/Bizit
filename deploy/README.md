@@ -1,6 +1,6 @@
 # Следующий этап: VPS (не сегодня, пока не выполнен release gate)
 
-Основной путь: Ubuntu 24.04 LTS → Python 3.12 venv → PostgreSQL → Uvicorn под systemd → Caddy HTTPS. Docker Compose остаётся необязательным. Тот же FastAPI + статический JS. Конфигурационные примеры здесь, их не запускали на VPS. Не копируйте `.env`, `.local`, демо-аккаунты или SQLite в интернет. Создайте отдельное окружение, БД и секреты. Установите `requirements-vps.txt`.
+Основной путь: Ubuntu 24.04 LTS → Python 3.12 venv → PostgreSQL → Uvicorn под systemd → Caddy HTTPS. Тот же FastAPI + статический JS. Конфигурационные примеры здесь, их не запускали на VPS. Не копируйте `.env`, `.local`, демо-аккаунты или SQLite в интернет. Создайте отдельное окружение, БД и секреты. Установите `requirements-vps.txt`.
 
 До внешнего запуска Codex обязан выполнить `docs/RELEASE_GATE.md`: миграции Alembic (вместо `create_all`), rate limits и защиты авторизации, разграничение ролей, проверка конфиденциальности маршрута AI, HTTPS, secure cookie, readiness, резервное копирование/восстановление, журналирование и тесты PostgreSQL. Не публикуйте незавершённый каркас. Не активируйте службу и Caddyfile до выполнения этих проверок. Используйте непривилегированного пользователя `bizit`, закрытый порт Uvicorn и PostgreSQL. Настройте DNS и сертификаты. Не запускайте production с `--reload`.
 
