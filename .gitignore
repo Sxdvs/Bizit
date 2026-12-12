@@ -10,3 +10,4 @@
 /chatbot/.venv/
 __pycache__/
 .pytest_cache/
+/chatbot/.venv-win/
