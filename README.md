@@ -8,11 +8,13 @@
 
 ### Windows
 
-1. Установите Python 3.11–3.14 с командой `py` или `python` и PHP с расширением cURL. Добавьте каталог с `php.exe` в PATH или задайте полный путь к нему в `BIZIT_PHP`.
+1. Установите Python 3.11–3.14 с командой `py` или `python`. Архив Bizit для Windows x64 включает PHP. При запуске из Git выполните в PowerShell `winget install -e --id PHP.PHP.8.4 --source winget`. Для уже установленного PHP можно указать путь к `php.exe` в `BIZIT_PHP`.
 2. В корне проекта откройте `start.bat`. Скрипт проверит версию Python, установит зависимости и запустит оба сервиса. Если `chatbot\.venv` несовместима, он сохранит её и создаст `chatbot\.venv-win`. Если порт занят, выполните `.\start.bat --port 3002`.
 3. Откройте в браузере локальный адрес порта 3000, который напечатает PHP. Остановить оба сервиса можно клавишами Ctrl+C.
 
 Если подходящей версии нет, выполните в PowerShell `winget install -e --id Python.Python.3.13` и снова откройте `start.bat`. Удалять другие версии Python не требуется. Установленные версии можно посмотреть командой `py -0p`.
+
+Портал запускает PHP из `runtime\php`, из PATH или из пользовательской папки WinGet. Если в комплекте PHP есть `ext\php_curl.dll`, портал подключает её при запуске. Если PHP сообщает об ошибке `VCRUNTIME140.dll` или завершает работу с кодом `3221225781`, установите [Microsoft Visual C++ Redistributable x64](https://aka.ms/vc14/vc_redist.x64.exe).
 
 ### Linux / macOS
 
