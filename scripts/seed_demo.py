@@ -47,7 +47,9 @@ def seed():
         ]:
             users[slug].profile=ProviderProfile(company=users[slug].name, kind=kind, skills=['OCR','1C'], industries=['Торговля'], products=[product+' (синтетический)'], evidence=['Учебные демонстрационные сведения, не проверены'], limitations='Тестовые данные; интеграция не проверена', price_min_rub=price, available_days=days, delivery_days=5, free_poc=kind=='talent').model_dump()
         for budget in (150000,0):
-            p=Passport(industry='Торговля',process='Ручной перенос накладных в 1С',pain='300 накладных в день, по 4 минуты',baseline='20 человеко-часов в день',goal='Сократить время обработки до 1 минуты',kpi=['≤ 60 секунд на документ с проверкой','≥ 98% точности ключевых полей'],data='Синтетические тексты накладных',constraints='Только тестовые данные, без промышленной интеграции',budget_rub=budget,deadline_days=14,skills=['OCR','1C'],hypotheses=['Распознавание полей с ручной проверкой'],route='adapt').model_dump()
+            # Explicitly synthetic stage-2 fixture. Preserve the two existing budget cases.
+            example = json.loads((ROOT/'data'/'stage2_invoice_demo.json').read_text(encoding='utf-8'))
+            p=Passport.model_validate({**example,'industry':'Торговля','budget_rub':budget,'skills':['OCR','1C']}).model_dump()
             c=m.Chat(owner_id=users['customer'].id,kind='diagnostic',title=f'Демо: накладные · {budget} ₽',context={'passport':p});db.add(c);db.flush()
             db.add_all([m.ChatMember(chat_id=c.id,user_id=users['customer'].id),m.Project(owner_id=users['customer'].id,chat_id=c.id,passport=p,status='draft'),m.Message(chat_id=c.id,author_id=users['customer'].id,role='user',text='Синтетический пример, загруженный разработчиком, без вызова нейросети. Проверьте паспорт и подтвердите задачу.')])
         # Never overwrite existing credentials; keep file local and excluded from Git.

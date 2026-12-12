@@ -1,4 +1,4 @@
-from app.schemas import Passport, ProviderProfile
+from app.schemas import Passport, ProviderProfile, normalize_legacy_passport
 
 
 def known(value):
@@ -8,6 +8,8 @@ def known(value):
 def build_context(kind, stored, project=None):
     key, schema = ('passport', Passport) if kind == 'diagnostic' else ('provider', ProviderProfile)
     draft = project.passport if project else stored.get(key, {})
+    if kind == 'diagnostic':
+        draft = normalize_legacy_passport(draft)
     fields = schema.model_fields
     missing = [
         name for name in fields

@@ -17,6 +17,7 @@ from app.models import Chat, ChatMember, ChatSend, Message, MessageSpeech, Proje
 from app.services import tts
 from test_assistant import chat_response, mock_http
 from test_core import H, create
+from stage2_support import regression_fields, confirm_project
 
 
 def wave_bytes():
@@ -84,10 +85,10 @@ def test_speech_access_inflight_cache_and_hard_deletion(monkeypatch):
         assert second.post('/api/auth/login', headers=H, json={'email': email, 'password': password}).is_success
         cid, path = chat(client)
         project = client.put(path+'/passport', headers=H, json={
-            'industry':'Торговля','process':'Учёт','pain':'Ручной ввод',
+            **regression_fields(),'industry':'Торговля','process':'Учёт','pain':'Ручной ввод',
             'goal':'Учёт','skills':['CRM'],'kpi':['1 минута'],
         }).json()
-        assert client.post(f"/api/projects/{project['id']}/confirm", headers=H).is_success
+        assert confirm_project(client, project).is_success
         sent = client.post(path+'/messages', headers=H, json={'text':'Опишем задачу', 'request_id':str(uuid4())})
         user_message, reply = sent.json()['messages']
         url = f"{path}/messages/{reply['id']}/speech"

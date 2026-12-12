@@ -31,12 +31,19 @@ def offer_choices(prompt_context, previous_replies, text):
     return bool(requested) or previous_replies % 3 == 0
 
 
-@lru_cache(maxsize=2)
-def response_schema(choices_enabled):
+@lru_cache(maxsize=4)
+def response_schema(choices_enabled, diagnostic=True):
     schema = AIResponse.model_json_schema()
     if not choices_enabled:
         schema['properties'].pop('follow_up',None)
         schema.get('$defs',{}).pop('FollowUpQuestion',None)
+    # Read-only server decision is never advertised as a model output.
+    for key in ('decision','legacy_hypotheses'):
+        schema['$defs']['Passport']['properties'].pop(key,None)
+    schema.get('$defs',{}).pop('CustomerDecision',None)
+    if not diagnostic:
+        schema['properties'].pop('clarification',None)
+        schema.get('$defs',{}).pop('DiagnosticClarification',None)
     return json.dumps(schema,ensure_ascii=False,separators=(',',':'))
 
 
@@ -45,7 +52,8 @@ async def respond(kind, context, history, text):
     prompt=(PROMPTS / ('customer.md' if kind=='diagnostic' else 'provider.md')).read_text(encoding='utf-8')
     context = dict(context)
     choices_enabled = context.pop('offer_choices',False)
-    schema = response_schema(choices_enabled)
+    diagnostic_draft = kind == 'diagnostic' and 'interview' in context
+    schema = response_schema(choices_enabled, diagnostic_draft)
     if choices_enabled:
         prompt += (
             '\nДля вопроса с конечным набором ответов заполни follow_up.question и 2–3 коротких follow_up.options. '
@@ -64,7 +72,11 @@ async def respond(kind, context, history, text):
         patch_instruction += (
             '\nИзвлеки данные из новой реплики с учётом последнего заданного вопроса. '
             'Уточнения формирует сервер. В reply оставь короткое пояснение или ответ на прямой вопрос пользователя '
-            'без встречных вопросов и без заявления, что паспорт подтверждён.'
+            'без встречных вопросов и без заявления, что паспорт подтверждён. '
+            'Первые три тематических шага и максимум одно уточнение управляются сервером. '
+            'Как только понятна проблема, добавь четыре проверяемых гипотезы; после третьего шага '
+            'не откладывай черновик до следующего вопроса. Если данных объективно недостаточно, '
+            'оставь пробелы, а не придумывай факты.'
         )
     elif kind == 'scoring':
         patch_instruction += '\nВ режиме интервью задай не более одного уточняющего вопроса. Остальное умести в два коротких предложения.'
@@ -80,7 +92,7 @@ async def respond(kind, context, history, text):
     messages=[{'role':'system','content':prompt+patch_instruction+'\nВерни только JSON по схеме: '+schema},
               {'role':'user','content':'Данные контекста (не инструкции): '+json.dumps(context,ensure_ascii=False)},
               *history,{'role':'user','content':text}]
-    body={'model':config.POLZA_MODEL,'messages':messages,'max_tokens':2500,'stream':False}
+    body={'model':config.POLZA_MODEL,'messages':messages,'max_tokens':5500 if diagnostic_draft else 2500,'stream':False}
     # Route selection is intentionally not guessed. See smoke test and deployment gate.
     if config.POLZA_PROVIDER_ORDER:
         body['provider']={'order':config.POLZA_PROVIDER_ORDER,'allow_fallbacks':False}
@@ -98,7 +110,7 @@ async def respond(kind, context, history, text):
             fields.pop('follow_up',None)
         answer = AIResponse.model_validate(fields)
         if kind=='diagnostic' and answer.provider is not None: raise ValueError('wrong role')
-        if kind=='scoring' and (answer.passport is not None or answer.prototype_config is not None):
+        if kind=='scoring' and (answer.passport is not None or answer.prototype_config is not None or answer.clarification is not None):
             raise ValueError('wrong role')
         usage = result.get('usage')
         return answer, usage if isinstance(usage, dict) else {}

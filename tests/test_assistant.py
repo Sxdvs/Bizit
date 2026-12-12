@@ -12,6 +12,7 @@ from app import config
 from app.db import engine
 from app.main import app
 from test_core import H, create
+from stage2_support import regression_fields, confirm_project
 
 
 def mock_http(monkeypatch, handler):
@@ -219,7 +220,7 @@ def test_voice_errors_distinguish_temporary_failure_and_silence(monkeypatch):
         ] * 3 + [config.POLZA_STT_MODEL]
 
 
-def test_interview_has_five_questions_and_closes_on_confirmable_passport(monkeypatch):
+def test_interview_has_four_questions_and_closes_on_confirmable_passport(monkeypatch):
     from app.schemas import AIResponse, Passport
     from app.services import llm
     turns = []
@@ -228,9 +229,8 @@ def test_interview_has_five_questions_and_closes_on_confirmable_passport(monkeyp
         turns.append(text)
         if text == 'Передаю полное описание':
             return AIResponse(reply='А какой ещё канал нужен?', passport=Passport(
-                industry='Розница', process='Продвижение', pain='Нет рекламы', goal='400 000 ₽ в месяц',
-                kpi=['Выручка за месяц по данным 1С'], skills=['1С', 'настройка рекламы'],
-                constraints='Рекламные расходы 50 000 ₽', budget_rub=None,
+                **regression_fields(), industry='Торговля', process='Накладные', pain='Ручной ввод', goal='Быстрее готовить черновики',
+                kpi=['Время подготовки'], skills=['1С', 'обработка документов'], budget_rub=None,
             )), {}
         return AIResponse(reply='Это проверяемый ответ. Есть ещё вопросы?'), {}
 
@@ -250,10 +250,10 @@ def test_interview_has_five_questions_and_closes_on_confirmable_passport(monkeyp
             assert client.post(path, headers=H, json={'text':command}).status_code == 422
         assert not turns
         assert send('О какой сумме речь?')['text'] == 'Это проверяемый ответ.'
-        questions = [send('Данных пока недостаточно')['text'] for _ in range(5)]
+        questions = [send('Данных пока недостаточно')['text'] for _ in range(4)]
         assert all(text.count('?') == 1 for text in questions)
-        assert len(set(questions)) == 5
-        assert 'работу исполнителя' in questions[3] and 'Расходы на рекламу' in questions[3]
+        assert len(set(questions)) == 4
+        assert 'бюджет работы исполнителя' in questions[2] and 'срок' in questions[2]
         incomplete = send('Данных пока недостаточно')
         assert incomplete['passport_report'] and 'компетенции' in incomplete['text'] and '?' not in incomplete['text']
         assert send('Позже уточню')['text'] == 'Это проверяемый ответ.'
@@ -264,7 +264,7 @@ def test_interview_has_five_questions_and_closes_on_confirmable_passport(monkeyp
         assert [msg for msg in saved if msg.get('passport_report')] == [incomplete, complete]
         project = client.get('/api/projects').json()[0]
         assert project['confirmation_gaps'] == [] and project['passport']['budget_rub'] is None
-        assert client.post(f"/api/projects/{project['id']}/confirm", headers=H).is_success
+        assert confirm_project(client, project).is_success
 
 
 def test_private_avatar_reencoded_and_removable():

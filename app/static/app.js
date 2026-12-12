@@ -676,7 +676,7 @@ async function render({showProjectNext = false} = {}) {
         } else scroll();
     }
 }
-const PASSPORT_FIELDS=[['industry','Отрасль'],['process','Текущий процесс'],['pain','Проблема'],['baseline','Исходные показатели'],['goal','Цель'],['kpi','KPI (по одному на строку)','list'],['data','Данные'],['constraints','Ограничения'],['budget_rub','Бюджет пилота, ₽','number'],['deadline_days','Срок, дней','number'],['skills','Компетенции (по одной на строку)','list'],['hypotheses','Гипотезы (по одной на строку)','list'],['route','Маршрут',['unknown','buy','adapt','build','non_ai']]];
+const PASSPORT_FIELDS=[['industry','Отрасль'],['process','Текущий процесс'],['pain','Проблема'],['baseline','Исходные показатели'],['goal','Цель'],['kpi','KPI (по одному на строку)','list'],['data','Данные'],['constraints','Ограничения'],['budget_rub','Бюджет пилота, ₽','number'],['deadline_days','Срок, дней','number'],['skills','Компетенции (по одной на строку)','list'],['route','Маршрут',['unknown','buy','adapt','build','non_ai']]];
 const PROVIDER_FIELDS=[['company','Название компании / команды'],['kind','Тип',['company','individual','talent']],['skills','Навыки (по одному на строку)','list'],['industries','Отрасли (по одной на строку)','list'],['products','Продукты (по одному на строку)','list'],['evidence','Портфолио (по одной записи на строку)','list'],['limitations','Ограничения'],['price_min_rub','Пилот от, ₽','number'],['available_days','Старт через дней','number'],['free_poc','Добровольно готов к бесплатному PoC','bool']];
 const REQUIREMENT_FIELDS = [
     ['title','Требование',160], ['category','Категория',['functional','integration','security','operational']],
@@ -688,14 +688,39 @@ const METRIC_FIELDS = [
     ['target','Целевое значение','decimal'], ['operator','Сравнение',[null,'lte','gte','eq']],
     ['method','Метод измерения',1000], ['source','Источник данных',1000]
 ];
+const PASSPORT_METRIC_FIELDS = [...METRIC_FIELDS,
+    ['baseline_origin','Происхождение исходного значения',['unknown','customer_reported','document_reported','demo_assumption']],
+    ['baseline_source','Источник или план замера базы',1000],
+    ['target_origin','Происхождение порога',['proposed','customer_reported','demo_assumption']],
+    ['sample','Выборка',1000],['period','Период измерения',1000],['responsible','Ответственный',160]];
+const HYPOTHESIS_IDS = ['H1','H2','H3','H4'];
+const HYPOTHESIS_SOURCE_FIELDS = [['company_id','ID карточки KUB',160],['url','Точный URL из карточки',2048],
+    ['relevance','Связь с гипотезой (заявленные услуги, не проверенный опыт)',1000]];
+const HYPOTHESIS_FIELDS = [
+    ['id','ID',HYPOTHESIS_IDS],['title','Название',160],['action','Что меняем',1000],
+    ['expected_effect','Ожидаемый эффект (гипотеза)',1000],['basis','Основание ожидания',1000],
+    ['risk','Риски',1000],['applicability','Условия применимости',1000],
+    ['constraints_fit','Совместимость с ограничениями',['unknown','compatible','conflict']],
+    ['sample','Выборка',1000],['comparison','С чем сравнить',1000],['measurement','Как измерить',1000],
+    ['success','Условие подтверждения',1000],['falsification','Условие опровержения',1000],
+    ['probability_reason','Вероятность не оценена — какие сведения нужны',1000],
+    ['cost_rub','Оценка стоимости гипотезы, ₽ (если известна)','number'],
+    ['duration_days','Оценка срока гипотезы, дней (если известна)','number'],['estimate_basis','Основание оценки',1000],
+    ['source_refs','Карточки источников, не проверенные исполнители',{fields:HYPOTHESIS_SOURCE_FIELDS,max:5}]
+];
 const COMPETENCY_FIELDS = [['name','Навык',160],['level','Самооценка 0–4','number'],['example','Пример применения',1000]];
 const OFFERING_FIELDS = [['name','Решение',160],['maturity','Зрелость',[null,'prototype','pilot','production']],
     ['integrations','Интеграции (по одной на строку)','list']];
 const EVIDENCE_FIELDS = [['title','Название',160],['kind','Тип',['portfolio','repository','demo','case','training']],
     ['reference','Ссылка или описание',1000],['outcome','Заявленный результат',1000]];
 PASSPORT_FIELDS.push(['scale','Масштаб',1000],['impact','Последствия',1000],
-    ['decision_process','Как принимается решение',1000],['metrics','Измеримые KPI',{fields:METRIC_FIELDS,max:10}],
-    ['requirements','Требования',{fields:REQUIREMENT_FIELDS,max:20}]);
+    ['decision_process','Как принимается решение',1000],['metrics','Измеримые KPI (пороги черновика на согласование)',{fields:PASSPORT_METRIC_FIELDS,max:10}],
+    ['requirements','Требования',{fields:REQUIREMENT_FIELDS,max:20}],
+    ['hypotheses','Четыре гипотезы',{fields:HYPOTHESIS_FIELDS,max:4}],
+    ['recommendation_id','Предложение первой проверки',[null,...HYPOTHESIS_IDS]],
+    ['recommendation_reason','Обоснование рекомендации',1000],
+    ['unknown_fields','Неизвестные сведения (по одному на строку)','list'],
+    ['legacy_hypotheses','Старые текстовые предложения v2.1 (не проверяемые гипотезы)','list']);
 PROVIDER_FIELDS.push(['delivery_days','Длительность работ, дней','number'],
     ['implementation_min_rub','Внедрение от, ₽','number'],['competencies','Самооценка компетенций',{fields:COMPETENCY_FIELDS,max:30}],
     ['offerings','Решения и интеграции',{fields:OFFERING_FIELDS,max:20}],
@@ -705,7 +730,7 @@ const labels={verified:'Подтвердить доказательство',rej
     measured:'Фактическое измерение',simulated:'Симуляция',accept:'Принять',changes:'Вернуть на доработку',reject:'Отклонить',functional:'Функции',integration:'Интеграция',security:'Безопасность',operational:'Эксплуатация',
     must:'Обязательно',should:'Желательно',could:'Опционально',lte:'Не более',gte:'Не менее',eq:'Равно',
     prototype:'Прототип',pilot:'Пилот',production:'В эксплуатации',portfolio:'Портфолио',repository:'Репозиторий',
-    demo:'Демонстрация',case:'Кейс',training:'Учебный проект',unknown:'Не определён',buy:'Готовый продукт',adapt:'Кастомизация',build:'Разработка',non_ai:'Без ИИ',company:'Компания',individual:'Специалист',talent:'Молодая команда'};
+    demo:'Демонстрация',case:'Кейс',training:'Учебный проект',customer_reported:'Со слов заказчика',document_reported:'Из документа (не проверено)',demo_assumption:'Условные данные демонстрации',proposed:'Предложено, на согласование',compatible:'Нет известных противоречий',conflict:'Нарушает обязательное ограничение',unknown:'Не определён',buy:'Готовый продукт',adapt:'Кастомизация',build:'Разработка',non_ai:'Без ИИ',company:'Компания',individual:'Специалист',talent:'Молодая команда'};
 const DEAL_FIELDS = [
     ['scope','Объём работ',1000], ['price_rub','Цена, ₽','number'], ['duration_days','Срок выполнения, дней','number'],
     ['data_policy','Какие данные используются и как',1000],
@@ -1361,11 +1386,40 @@ function projectBrief(chatId) {
 
 const diagnosticConsent = 'Поделиться с этим исполнителем текстом диагностики заказчика и ответами BizAI? Переписка сохранится в общем чате. Проверьте, что в тексте нет конфиденциальных данных.';
 
+function passportDecision(passport) {
+    const decision = passport.decision;
+    if (!decision) return txt('Ранее подтверждённая редакция v2.1: выбор гипотезы не зафиксирован.');
+    const chosen = (passport.hypotheses || []).find(h => h.id === decision.hypothesis_id);
+    return panel('Решение заказчика',txt('Выбрана '+decision.hypothesis_id+' · '+(chosen?.title || '')+
+        ' · версия '+decision.version),txt('Подтверждено: '+decision.confirmed_at));
+}
+
+function passportHypotheses(passport) {
+    const hypotheses = (passport.hypotheses || []).filter(h => typeof h === 'object' && h !== null);
+    if (!hypotheses.length) return panel('Гипотезы',txt('Проверяемые гипотезы ещё не сформированы. Дополните черновик.'));
+    const fields = HYPOTHESIS_FIELDS.filter(([key]) => !['id','title','source_refs'].includes(key));
+    return panel('Гипотезы решения',txt('Варианты для проверки, не результаты и не рейтинг исполнителей.'),
+        ...hypotheses.map(h => el('details',{class:'panel'},
+            el('summary',{},h.id+' · '+h.title+(h.constraints_fit === 'conflict' ? ' — ограничение нарушено' : '')),
+            readable(h,fields),txt('Вероятность подтверждения: не оценена.'),
+            h.cost_rub == null ? txt('Стоимость гипотезы неизвестна.') : null,
+            h.duration_days == null ? txt('Срок гипотезы неизвестен.') : null,
+            ...(h.source_refs || []).map(ref => el('div',{class:'panel'},
+                txt(ref.company_id+' · публичная карточка, компетенции и доступность не проверены'),
+                txt(ref.relevance || 'Связь требует уточнения'),
+                el('a',{href:ref.url,target:'_blank',rel:'noopener noreferrer'},'Открыть источник карточки'))))),
+        passport.recommendation_reason ? txt('Рекомендация: '+(passport.recommendation_id ? passport.recommendation_id+' — ' : '')+passport.recommendation_reason) : null);
+}
+
 function projectCard(project, context, editor, signal) {
     const endpoint = '/projects/'+project.id;
     const draft = project.status === 'draft';
     const details = el('details', {}, el('summary', {}, 'Все поля паспорта'),
-        readable(project.passport, PASSPORT_FIELDS), draftSources(context, PASSPORT_FIELDS));
+        readable(project.passport, PASSPORT_FIELDS.filter(([key]) => key !== 'hypotheses')),
+        draftSources(context, PASSPORT_FIELDS),
+        project.passport.baseline == null ? txt('Исходные показатели: не установлены.') : null,
+        project.passport.budget_rub == null ? txt('Бюджет: не установлен.') : null,
+        project.passport.deadline_days == null ? txt('Срок: не установлен.') : null);
     const highlights = [['pain','Проблема'], ['goal','Цель']]
         .filter(([key]) => project.passport?.[key]);
     const lead = highlights.length ? el('dl',{class:'passport-highlights'},...highlights.map(([key,label]) =>
@@ -1374,7 +1428,7 @@ function projectCard(project, context, editor, signal) {
     const history = btn('История версий', wrap(async () => {
         const versions = await api(endpoint+'/versions');
         historyList.replaceChildren(...versions.map(version =>
-            el('details', {}, el('summary', {}, 'Версия '+version.version), readable(version.passport, PASSPORT_FIELDS))));
+            el('details', {}, el('summary', {}, 'Версия '+version.version), readable(version.passport, PASSPORT_FIELDS),passportDecision(version.passport))));
         if (!versions.length) historyList.append(txt('Подтверждённых версий пока нет.'));
     }));
     const confirmationError = el('p',{class:'error',role:'alert'});
@@ -1385,20 +1439,39 @@ function projectCard(project, context, editor, signal) {
         gaps.length ? txt('Для подтверждения осталось заполнить '+gaps.join(', ')+'.') : null,
         gaps.includes('компетенции') ? txt('Укажите, что исполнитель должен уметь. Например, работать с 1С или настраивать рекламу.') : null,
         conflict ? txt('Уточните расхождения и сохраните паспорт вручную.') : null) : null;
+    const selection = el('select',{'aria-label':'Выберите гипотезу для пилота'},
+        el('option',{value:''},'Выберите гипотезу'),
+        ...(project.passport.hypotheses || []).filter(h => h && typeof h === 'object').map(h =>
+            el('option',{value:h.id,...(h.constraints_fit === 'conflict' ? {disabled:''} : {})},h.id+' · '+h.title)));
+    const acknowledgement = el('input',{type:'checkbox'});
+    let confirming = false;
+    const updateConfirm = () => {
+        confirm.disabled = Boolean(gaps.length || conflict || !selection.value || !acknowledgement.checked || confirming);
+    };
     const confirm = btn('Подтвердить задачу', async () => {
-        confirm.disabled = true;
+        if (confirm.disabled) return;
+        confirming = true;
+        updateConfirm();
         confirmationError.hidden = true;
         try {
-            await api(endpoint+'/confirm?version='+project.version, 'POST');
+            await api(endpoint+'/confirm?version='+project.version, 'POST', {
+                hypothesis_id:selection.value, acknowledged:true
+            });
             await render({showProjectNext:true});
         } catch (error) {
             confirmationError.textContent = error.message;
             confirmationError.hidden = false;
         } finally {
-            confirm.disabled = false;
+            confirming = false;
+            updateConfirm();
         }
     }, 'primary');
-    confirm.disabled = Boolean(gaps.length || conflict);
+    selection.addEventListener('change',updateConfirm);
+    acknowledgement.addEventListener('change',updateConfirm);
+    updateConfirm();
+    const choice = draft ? panel('Выбор заказчика',
+        el('label',{class:'field'},'Гипотеза для пилота',selection),
+        el('label',{class:'checkfield'},acknowledgement,'Я проверил факты, ограничения и критерии приёмки и подтверждаю редакцию '+project.version+'. Это не подтверждение результатов пилота.')) : passportDecision(project.passport);
     const revise = btn('Начать новую редакцию', wrap(async () => {
         if (!window.confirm('Открыть черновик? Подбор снова станет доступен после подтверждения.')) return;
         await api(endpoint+'/revise', 'POST', {version:project.version});
@@ -1457,8 +1530,8 @@ function projectCard(project, context, editor, signal) {
     }), 'primary');
     match.setAttribute('data-project-next','');
     return el('section',{class:'report-card passport-report'},
-        reportHeading('passport','Паспорт задачи',(draft ? 'Черновик' : 'Подтверждён')+' · версия '+project.version),
-        lead, details, guidance, editor, confirmationError,
+        reportHeading('passport','Паспорт задачи',(draft ? (gaps.length || conflict ? 'Требует уточнений' : 'Черновик') : 'Подтверждён')+' · версия '+project.version),
+        lead, details, passportHypotheses(project.passport), guidance, editor, choice, confirmationError,
         el('div', {class:'row'}, draft ? confirm : [priority, match, revise], history), historyList,
         matchResults,
         draft ? null : publicationControls(project), draft ? null : invoicePilotControls(project,context));
@@ -1779,7 +1852,7 @@ function draftSources(context, fields) {
 }
 function displayValue(value, kind) {
     if (kind?.fields) return el('div', {class:'entry-list'}, value.map(entry =>
-        el('div', {class:'panel'}, readable(entry,kind.fields))));
+        el('div', {class:'panel'}, typeof entry === 'string' ? txt('Предложение v2.1: '+entry) : readable(entry,kind.fields))));
     if (Array.isArray(value)) return value.join(' · ');
     if (typeof value === 'boolean') return value ? 'Да' : 'Нет';
     return typeof value === 'string' && Object.hasOwn(labels,value) ? labels[value] : String(value);

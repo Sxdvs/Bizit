@@ -331,9 +331,25 @@ def chat_out(c):
     if c.kind == 'scoring':
         data['profile_completeness'] = assessment.provider_completeness(c.context.get('provider', {}))
     return data
-def project_out(p):
-    return {'id':p.id,'chat_id':p.chat_id,'passport':p.passport,'version':p.version,'status':p.status,
-            'confirmation_gaps':assessment.passport_gaps(p.passport) if p.status == 'draft' else []}
+def project_out(p, db):
+    passport = s.normalize_legacy_passport(p.passport)
+    gaps = (assessment.passport_gaps(passport) + registry.passport_source_gaps(db, passport)
+            if p.status == 'draft' else [])
+    chat = db.get(m.Chat, p.chat_id) if p.status == 'draft' else None
+    conflicts = bool(chat and chat.context.get('conflicts'))
+    return {'id':p.id,'chat_id':p.chat_id,'passport':passport,'version':p.version,'status':p.status,
+            'passport_status':'needs_clarification' if p.status == 'draft' and (gaps or conflicts) else p.status,
+            'confirmation_gaps':gaps}
+
+
+def validated_manual_passport(body, db):
+    passport = body.model_dump()
+    # A decision is written only by confirm(), never by AI or a draft PUT.
+    passport['decision'] = None
+    errors = registry.passport_source_gaps(db, passport)
+    if errors:
+        raise HTTPException(422, '; '.join(errors))
+    return passport
 
 def publication_out(publication, project):
     preview = {key: project.passport.get(key) for key in ('industry','skills','budget_rub','deadline_days')}
@@ -735,6 +751,8 @@ async def send(cid:str,body:s.TextIn,u:m.User=Depends(get_user),db:DBSession=Dep
     model_context['offer_choices'] = c.kind == 'scoring' and llm.offer_choices(prompt_context,reply_count,body.text)
     if diagnostic_draft:
         model_context['interview'] = {key:value for key,value in interview_state.items() if key != 'report_ids'}
+        model_context['interview']['question_limit'] = interview.LIMIT
+        model_context['registry_cards'] = registry.passport_context(db, prompt_context['passport'], body.text)
     if memory.get('summary'):
         model_context['conversation_summary'] = memory['summary']
     pending = []
@@ -788,6 +806,21 @@ async def send(cid:str,body:s.TextIn,u:m.User=Depends(get_user),db:DBSession=Dep
         db.commit()
         return JSONResponse({'detail': 'Чат изменился во время ответа AI.', 'retryable': retryable},
                             status_code=409)
+    merged_passport = None
+    if diagnostic_draft and answer.passport is not None:
+        try:
+            merged_passport = context.merge_draft(prompt_context, 'passport', answer.passport)
+            # Check even proposals that conflict with manual data, not only the accepted merge.
+            if (registry.passport_source_gaps(db, answer.passport.model_dump()) or
+                    registry.passport_source_gaps(db, merged_passport['passport'])):
+                raise ValueError('Unknown regional registry source')
+        except (ValidationError, ValueError):
+            usage.status = 'error'
+            if record:
+                record.attempt_id = None
+            db.commit()
+            return JSONResponse({'detail':'AI предложил некорректный паспорт или ссылку вне реестра. Повторите запрос.',
+                                 'retryable':True}, status_code=503)
     if not last_message_id and not project:
         c.title = ' '.join(body.text.split())[:64]
     user_message.created_at = m.now()
@@ -802,22 +835,30 @@ async def send(cid:str,body:s.TextIn,u:m.User=Depends(get_user),db:DBSession=Dep
         db.flush()
         follow_up = m.MessageFollowUp(message_id=reply.id,content=answer.follow_up.model_dump())
         db.add(follow_up)
-    if answer.passport is not None and prompt_context['status'] != 'confirmed':
-        c.context = context.merge_draft(prompt_context, 'passport', answer.passport)
+    if merged_passport is not None:
+        c.context = merged_passport
         passport = c.context['passport']
         if not project:
-            db.add(m.Project(owner_id=u.id,chat_id=cid,passport=passport))
+            project = m.Project(owner_id=u.id,chat_id=cid,passport=passport)
+            db.add(project)
         elif project.passport != passport:
             project.passport = passport
             project.version += 1
     if diagnostic_draft:
         state, reply.text, show_report = interview.advance(
-            c.context['passport'] if answer.passport is not None else prompt_context['passport'],
+            c.context['passport'] if merged_passport is not None else prompt_context['passport'],
             c.context.get('conflicts', {}),
             interview_state, answer.reply, user_question=body.text.rstrip().endswith('?'),
+            clarification=answer.clarification,
         )
         if show_report:
             state['report_ids'] = [*state.get('report_ids', []), reply.id]
+            # Even an unanswered interview leaves a real, editable draft instead of invented facts.
+            if project is None:
+                passport = s.Passport.model_validate(prompt_context['passport']).model_dump()
+                project = m.Project(owner_id=u.id,chat_id=cid,passport=passport)
+                db.add(project)
+                c.context = {**c.context,'passport':passport,'source':'ai_draft','field_sources':{}}
         c.context = {**c.context, 'interview':state}
     if answer.provider is not None:
         c.context = context.merge_draft(prompt_context, 'provider', answer.provider)
@@ -856,19 +897,19 @@ def save_manual_passport(cid:str,body:s.Passport,version:int|None=None,u:m.User=
     if version is not None and version != (p.version if p else 0):
         raise HTTPException(409, 'Версия паспорта изменилась. Обновите чат.')
     if p and p.status!='draft': raise HTTPException(409,'Откройте новую редакцию подтверждённой задачи')
-    passport=body.model_dump()
+    passport=validated_manual_passport(body, db)
     if p:
         p.passport=passport; p.version+=1
     else:
         p=m.Project(owner_id=u.id,chat_id=cid,passport=passport); db.add(p)
     c.context=context.manual_passport(passport, c.context)
-    db.commit(); return project_out(p)
+    db.commit(); return project_out(p, db)
 @app.get('/api/projects')
 def projects(u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     if u.role != 'customer':
         return []
     results = db.execute(select(m.Project,m.ProjectPublication).outerjoin(m.ProjectPublication).where(m.Project.owner_id==u.id))
-    return [{**project_out(p), 'publication':publication_out(publication,p) if publication else None}
+    return [{**project_out(p, db), 'publication':publication_out(publication,p) if publication else None}
             for p, publication in results]
 @app.put('/api/projects/{pid}')
 def edit_project(pid:str,body:s.Passport,version:int|None=None,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
@@ -877,39 +918,61 @@ def edit_project(pid:str,body:s.Passport,version:int|None=None,u:m.User=Depends(
     if version is not None and version != p.version:
         raise HTTPException(409, 'Версия паспорта изменилась. Обновите чат.')
     if p.status!='draft': raise HTTPException(409,'Откройте новую редакцию подтверждённой задачи')
-    p.passport=body.model_dump(); p.version+=1
+    p.passport=validated_manual_passport(body, db); p.version+=1
     chat = db.get(m.Chat, p.chat_id)
     chat.context = context.manual_passport(p.passport, chat.context)
-    db.commit(); return project_out(p)
+    db.commit(); return project_out(p, db)
 @app.post('/api/projects/{pid}/confirm')
-def confirm(pid:str,version:int|None=None,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
+def confirm(pid:str,version:int|None=None,body:s.HypothesisConfirmation|None=None,
+            u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     p=own_project(db,u,pid)
     lock_project(db, p)
-    if version != p.version and (version is not None or (p.status == 'draft' and db.scalar(
-        select(m.ProjectVersion.project_id).where(m.ProjectVersion.project_id == p.id).limit(1)
-    ))):
-        raise HTTPException(409, 'Версия паспорта изменилась. Обновите чат.')
-    if db.get(m.Chat, p.chat_id).context.get('conflicts'):
+    if version != p.version:
+        raise HTTPException(409, 'Укажите актуальную версию паспорта. Обновите чат.')
+    if body is None:
+        raise HTTPException(422, 'Выберите гипотезу и явно подтвердите эту редакцию.')
+    if p.status == 'confirmed':
+        decision = p.passport.get('decision') or {}
+        if decision.get('version') == version and decision.get('hypothesis_id') == body.hypothesis_id:
+            return project_out(p, db)
+        raise HTTPException(409, 'Откройте новую редакцию подтверждённой задачи')
+    if p.status != 'draft':
+        raise HTTPException(409, 'Паспорт недоступен для подтверждения')
+    chat = db.get(m.Chat, p.chat_id)
+    if chat.context.get('conflicts'):
         raise HTTPException(409, 'Проверьте расхождения и сохраните паспорт вручную')
-    missing = assessment.passport_gaps(p.passport)
-    if missing: raise HTTPException(422,'Не заполнены: '+', '.join(missing))
+    passport = s.normalize_legacy_passport(p.passport)
+    missing = assessment.passport_gaps(passport) + registry.passport_source_gaps(db, passport)
+    if missing:
+        raise HTTPException(422,'Не заполнены: '+', '.join(missing))
+    selected = next((h for h in passport['hypotheses'] if h['id'] == body.hypothesis_id), None)
+    if not selected or selected.get('constraints_fit') == 'conflict':
+        raise HTTPException(422,'Выберите гипотезу без известного нарушения обязательных ограничений')
+    p.passport = {**passport, 'decision':s.CustomerDecision(
+        hypothesis_id=body.hypothesis_id, version=p.version,
+        confirmed_at=m.now().isoformat()+'Z', confirmed_by=u.id,
+    ).model_dump()}
+    chat.context = {**chat.context, 'passport':p.passport}
     snapshot_project(db, p)
-    p.status='confirmed'; db.commit(); return project_out(p)
+    p.status='confirmed'; db.commit(); return project_out(p, db)
 
 @app.post('/api/projects/{pid}/revise')
 def revise(pid:str,body:s.ProjectRevision,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     p = own_project(db,u,pid)
     lock_project(db, p)
     if p.status == 'draft' and p.version == body.version + 1 and db.get(m.ProjectVersion, (pid, body.version)):
-        return project_out(p)
+        return project_out(p, db)
     if p.status != 'confirmed' or p.version != body.version:
         raise HTTPException(409, 'Версия паспорта изменилась. Обновите чат.')
     snapshot_project(db, p)
     withdraw_publication(db, p)
     p.version += 1
     p.status = 'draft'
+    p.passport = {**s.normalize_legacy_passport(p.passport), 'decision':None}
+    chat = db.get(m.Chat, p.chat_id)
+    chat.context = {**chat.context, 'passport':p.passport}
     db.commit()
-    return project_out(p)
+    return project_out(p, db)
 
 @app.get('/api/projects/{pid}/versions')
 def project_versions(pid:str,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
@@ -917,7 +980,7 @@ def project_versions(pid:str,u:m.User=Depends(get_user),db:DBSession=Depends(get
     versions = db.scalars(select(m.ProjectVersion).where(
         m.ProjectVersion.project_id == p.id
     ).order_by(m.ProjectVersion.version.desc())).all()
-    return [{'version':v.version,'passport':v.passport} for v in versions]
+    return [{'version':v.version,'passport':s.normalize_legacy_passport(v.passport)} for v in versions]
 
 @app.post('/api/projects/{pid}/publish')
 def publish_project(pid:str,body:s.ProjectPublication,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
