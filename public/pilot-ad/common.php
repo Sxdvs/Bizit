@@ -119,9 +119,9 @@ function adResult(string $page, array $p, string $message): never
     go(adProjectUrl($page, $p));
 }
 
-function adAuthReturn(): string
+function adAuthReturn(string $role): string
 {
-    if (empty($_SESSION['pilotAdDiagnostic']['resume'])) return 'dashboard.php';
+    if (empty($_SESSION['pilotAdDiagnostic']['resume'])) return $role === 'business' ? 'index.php#custdev' : 'dashboard.php';
     unset($_SESSION['pilotAdDiagnostic']['resume']);
     return 'diagnosis.php#diagnostic-review';
 }

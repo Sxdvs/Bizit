@@ -49,6 +49,13 @@ function DiagnosticForm({ diagnostic, csrf, onDirty }) {
                 </select></label>
             </div>
         </section>
+        {diagnostic.passport?.specification?.fromChat && <section className="sheet diagnostic-panel" id="chat-specification">
+            <h2>ТЗ из интервью</h2>
+            <label className="question">Проверьте текст и внесите изменения перед публикацией
+                <textarea rows="10" name="chatSpecification" maxLength="12000"
+                    defaultValue={diagnostic.passport.specification.text} />
+            </label>
+        </section>}
         <div className="diagnostic-actions">
             <button type="submit" className="btn primary">Сформировать черновик <span aria-hidden="true">↗</span></button>
         </div>
@@ -72,6 +79,7 @@ function DraftPassport({ diagnostic, user, csrf, dirty }) {
         </span></div>
         {diagnostic.synthetic && <p className="muted">Демонстрационные данные A-001.</p>}
         <dl className="ad-facts">{sections.map(([key, value]) => <div className="fact-row" key={key}><dt>{key}</dt><dd>{value || 'Уточнить'}</dd></div>)}</dl>
+        {passport.specification?.fromChat && <a className="btn outline" href="#chat-specification">Проверить и изменить ТЗ</a>}
         <h3>Варианты решения</h3>
         <ul className="solution-list">{Object.entries(passport.hypotheses).map(([name, text]) => <li key={name}><strong>{name}</strong><p>{text}</p></li>)}</ul>
         <h3>Трудозатраты</h3>
@@ -157,6 +165,7 @@ export function Diagnosis({ diagnostic, csrf, user, flash }) {
             <aside className="diagnostic-nav" aria-label="Разделы анкеты">
                 {groups.map(group => <a href={'#' + group.id} key={group.id}>{group.title}</a>)}
                 <a href="#estimates">Трудозатраты и KPI</a>
+                {diagnostic.passport?.specification?.fromChat && <a href="#chat-specification">ТЗ из интервью</a>}
                 {diagnostic.passport && <a href="#diagnostic-review">Черновик задачи</a>}
                 {isCustomer && <a href="#polza">Техническое задание</a>}
             </aside>

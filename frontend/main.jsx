@@ -4,6 +4,7 @@ import parse, { attributesToProps, domToReact } from 'html-react-parser';
 import '@fontsource-variable/montserrat';
 import './theme.css';
 import './workspace.css';
+import { CustDev } from './custdev.jsx';
 import { Diagnosis } from './diagnosis.jsx';
 import { ActionLink, Flash, Form, Icon, formatMoney, numberFormat } from './ui.jsx';
 
@@ -71,21 +72,22 @@ function HeroArt() {
 
 const toolArt = { pilot: 'assets/industry-unit.webp', match: 'assets/technology-unit.webp' };
 
-function Home({ modules, pages, icons, user }) {
+function Home({ modules, pages, icons, user, flash }) {
     return <main className="site-wrap landing">
-        <section className="hero">
+        <Flash flash={flash} />
+        {user?.role === 'business' ? <CustDev /> : <section className="hero">
             <div className="hero-copy">
                 <h1>От бизнес-задачи<br /><span>до внедрения</span></h1>
-                <p>Опишите задачу, найдите команду и проверьте результат на пилоте.</p>
+                <p>{user ? 'Откройте проекты и проверьте результат на пилоте.' : 'Войдите как заказчик. BizAI задаст уточняющие вопросы и подготовит черновик технического задания.'}</p>
                 <div className="actions">
-                    <ActionLink href={user?.role === 'it' ? 'crm.php' : 'diagnosis.php'} arrow>
-                        {user?.role === 'it' ? 'Открыть проекты' : 'Начать диагностику'}
+                    <ActionLink href={user ? 'crm.php' : 'login.php'} arrow>
+                        {user ? 'Открыть проекты' : 'Начать интервью с BizAI'}
                     </ActionLink>
                     <a className="hero-secondary" href="#modules">Инструменты <span aria-hidden="true">↓</span></a>
                 </div>
             </div>
             <HeroArt />
-        </section>
+        </section>}
         <section className="tool-section" id="modules">
             <div className="section-heading"><h2>Инструменты</h2></div>
             <div className="tool-grid">
@@ -172,7 +174,7 @@ const shortcuts = {
 };
 
 function Dashboard({ dashboard, user, icons }) {
-    const activeAction = user.role === 'business' ? ['diagnosis.php', 'Новая заявка'] : ['crm.php', 'Открыть CRM'];
+    const activeAction = user.role === 'business' ? ['index.php#custdev', 'Интервью с BizAI'] : ['crm.php', 'Открыть CRM'];
     return <>
         <div className="pagehead">
             <div><h1>Личный кабинет</h1><p>{user.name} / {user.company}</p></div>

@@ -307,7 +307,7 @@ function adProjectPassportCard(array $p, array $u): void
     }
     echo '</dl></details>';
     if (!empty($passport['specification']['text'])) {
-        echo '<details><summary>Черновик ТЗ от Polza.ai</summary><pre class="specification">'.e($passport['specification']['text']).'</pre></details>';
+        echo '<details><summary>Черновик ТЗ</summary><pre class="specification">'.e($passport['specification']['text']).'</pre></details>';
     }
     echo '</section>';
 }
@@ -331,9 +331,16 @@ function adSaveDiagnosticForm(): never
             adEvent($d, 'diagnostic.started', $state['id'], '1', ['synthetic' => $state['synthetic']]);
         });
     }
-    if (($state['answers'] ?? []) !== $answers || ($state['values'] ?? []) !== $values) {
+    $chatSpec = !empty($state['specification']['fromChat']);
+    $specText = $chatSpec ? adText($_POST['chatSpecification'] ?? $state['specification']['text'], 12000) : '';
+    if (($state['answers'] ?? []) !== $answers || ($state['values'] ?? []) !== $values
+        || ($chatSpec && $specText !== $state['specification']['text'])) {
         $state['confirmed'] = false;
-        unset($state['specification']);
+        if ($chatSpec && $specText !== '') {
+            $state['specification']['text'] = $specText;
+        } else {
+            unset($state['specification']);
+        }
     }
     $state['step'] = 0;
     $state['answers'] = $answers;
