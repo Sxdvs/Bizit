@@ -1,10 +1,10 @@
-import asyncio
 import json
 import re
 from functools import lru_cache
 from pathlib import Path
 import httpx
 from app import config
+from app.compat import TimeoutError, timeout
 from app.schemas import AIResponse
 class LLMError(Exception):
     def __init__(self, message, retryable=True):
@@ -85,7 +85,7 @@ async def respond(kind, context, history, text):
     if config.POLZA_PROVIDER_ORDER:
         body['provider']={'order':config.POLZA_PROVIDER_ORDER,'allow_fallbacks':False}
     try:
-        async with asyncio.timeout(TIMEOUT), httpx.AsyncClient(timeout=45) as client:
+        async with timeout(TIMEOUT), httpx.AsyncClient(timeout=45) as client:
             r=await client.post(config.POLZA_BASE_URL+'/chat/completions',json=body,headers={'Authorization':'Bearer '+config.POLZA_API_KEY})
             r.raise_for_status(); result=r.json()
         choice=result['choices'][0]

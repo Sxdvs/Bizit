@@ -1,0 +1,11 @@
+Options +ExecCGI
+AddHandler wsgi-script .wsgi
+DirectoryIndex index.wsgi
+RewriteEngine On
+
+RewriteRule ^\.well-known/ - [L]
+RewriteRule (^|/)\. - [F,L]
+RewriteRule ^index\.wsgi(/|$) - [L]
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^static/ - [L]
+RewriteRule ^(.*)$ /index.wsgi/$1 [QSA,PT,L]

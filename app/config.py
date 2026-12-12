@@ -1,7 +1,12 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()
-DATABASE_URL = os.getenv('DATABASE_URL', 'sqlite:///./bizit.db')
+TIMEWEB_WSGI = os.getenv('BIZIT_TIMEWEB_WSGI', '').lower() == 'true'
+TIMEWEB_DATA = Path(__file__).resolve().parents[1] / '.timeweb-data'
+DATABASE_URL = os.getenv('DATABASE_URL', 'sqlite:///' + (TIMEWEB_DATA/'bizit.db').as_posix()
+                         if TIMEWEB_WSGI else 'sqlite:///./bizit.db')
+PYTHON_WORKER = os.getenv('BIZIT_PYTHON_WORKER', '')
 COOKIE_SECURE = os.getenv('COOKIE_SECURE', 'false').lower() == 'true'
 POLZA_BASE_URL = os.getenv('POLZA_BASE_URL', 'https://polza.ai/api/v1').rstrip('/')
 POLZA_MODEL = os.getenv('POLZA_MODEL', 'deepseek/deepseek-v4.1-flash')
@@ -25,5 +30,11 @@ POLZA_STT_SECOND_FALLBACK_MODEL = os.getenv('POLZA_STT_SECOND_FALLBACK_MODEL', '
 
 TELEGRAM_BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN', '').strip()
 TELEGRAM_RUN_LOCAL = os.getenv('BIZIT_TELEGRAM_RUN_LOCAL', '').lower() == 'true'
+TELEGRAM_RUN_CRON = os.getenv('BIZIT_TELEGRAM_RUN_CRON', '').lower() == 'true'
 TELEGRAM_WEB_URL = os.getenv('TELEGRAM_WEB_URL', '').rstrip('/')
 TELEGRAM_LOOPBACK_URL = os.getenv('BIZIT_TELEGRAM_LOOPBACK_URL', '')
+
+OAUTH_PUBLIC_ORIGIN = os.getenv('OAUTH_PUBLIC_ORIGIN', 'http://127.0.0.1:8000').strip().rstrip('/')
+YANDEX_CLIENT_ID = os.getenv('YANDEX_CLIENT_ID', '').strip()
+YANDEX_CLIENT_SECRET = os.getenv('YANDEX_CLIENT_SECRET', '').strip()
+VK_CLIENT_ID = os.getenv('VK_CLIENT_ID', '').strip()

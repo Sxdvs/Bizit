@@ -18,6 +18,21 @@ class User(Base):
 
 
 
+class OAuthIdentity(Base):
+    __tablename__ = 'oauth_identities'
+    provider: Mapped[str] = mapped_column(String(12), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(120), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True)
+
+
+class OAuthFlow(Base):
+    __tablename__ = 'oauth_flows'
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(12))
+    verifier: Mapped[str] = mapped_column(String(64))
+    expires: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
 class UserAvatar(Base):
     __tablename__ = 'user_avatars'
     user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)

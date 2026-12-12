@@ -107,7 +107,7 @@ def test_attachment_extraction_access_and_retry(monkeypatch):
             assert base64.b64decode(encoded) == audio
             return httpx.Response(200, json={'text':'Тестовая запись'})
         body = json.loads(request.content)
-        assert body['model'] == config.POLZA_MODEL
+        assert body['model'] == config.POLZA_OCR_MODEL
         photos.append(body['messages'][1]['content'][1]['image_url']['url'])
         if len(photos) == 1:
             return httpx.Response(503, headers={'Retry-After':'2'})

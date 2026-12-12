@@ -3,14 +3,15 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from hashlib import sha256
 import json
-from secrets import token_urlsafe
+import httpx
+from secrets import compare_digest, token_urlsafe
 from uuid import uuid4
 from time import perf_counter
 import logging
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -21,19 +22,23 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, InvalidHashError
 from app import config, models as m, schemas as s, telegram
 from app.db import Base, SessionLocal, engine, get_db
-from app.services import assessment, attachments, auth, avatars, chat_files, context, deals as deal_policy, interview, llm, matching, pilots, private_files, registry, tts
+from app.services import assessment, attachments, auth, avatars, chat_files, context, deals as deal_policy, interview, llm, matching, oauth, pilots, private_files, registry, tts
 from app.services.auth import COOKIE, digest, get_user
 from app.sandbox import router as sandbox_router
 from app import evidence
 
 speech_prefetches: dict[str, asyncio.Task] = {}
 
-@asynccontextmanager
-async def lifespan(app):
-    Base.metadata.create_all(engine) # starter only; replace with Alembic before production
+def initialize_data():
+    Base.metadata.create_all(engine)  # Existing local schema; PostgreSQL migrations are a separate step.
     with SessionLocal() as db:
         registry.import_catalog(db)
-    bot_settings = telegram.settings()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    initialize_data()
+    bot_settings = telegram.settings() if config.TELEGRAM_RUN_LOCAL else None
     worker = asyncio.create_task(telegram.run(bot_settings)) if bot_settings else None
     try:
         yield
@@ -55,6 +60,7 @@ app.include_router(evidence.router)
 ph=PasswordHasher()
 DUMMY_PASSWORD_HASH = ph.hash(token_urlsafe(32))
 log=logging.getLogger('uvicorn.error')
+logging.getLogger('uvicorn.access').addFilter(oauth.CallbackLogFilter())
 @app.middleware('http')
 async def safety(request,call_next):
     if request.url.path.startswith('/api/') and request.method not in ('GET','HEAD','OPTIONS'):
@@ -83,7 +89,7 @@ async def safety(request,call_next):
 @app.get('/')
 def index(): return FileResponse(static/'index.html')
 @app.get('/api/health')
-def health(): return {'status':'ok','ai_configured':llm.configured(),'speech_enabled':speech_enabled(),'telegram_enabled':bool(telegram.settings()),'stage':'starter','local_demo':config.BIZIT_LOCAL_DEMO}
+def health(): return {'status':'ok','ai_configured':llm.configured(),'speech_enabled':speech_enabled(),'telegram_enabled':bool(telegram.settings()),'stage':'starter','local_demo':config.BIZIT_LOCAL_DEMO,'oauth_providers':oauth.enabled()}
 def public_user(u, db):
     profile = {}
     if u.role == 'provider':
@@ -114,7 +120,7 @@ def register(body:s.Register,request:Request,response:Response,db:DBSession=Depe
     if not body.name.strip():
         raise HTTPException(422, 'Введите имя')
     email = body.email.casefold().strip()
-    if email in config.EVIDENCE_REVIEWER_EMAILS:
+    if email in config.EVIDENCE_REVIEWER_EMAILS or email.endswith(oauth.ALIAS_SUFFIX):
         raise HTTPException(409,'Этот адрес зарезервирован')
     u=m.User(name=body.name.strip(),email=email,password_hash=ph.hash(body.password),profile={})
     db.add(u)
@@ -129,6 +135,95 @@ def login(body:s.Login,request:Request,response:Response,db:DBSession=Depends(ge
             raise HTTPException(401,'Неверный логин или пароль')
     except (VerificationError,InvalidHashError): raise HTTPException(401,'Неверный логин или пароль')
     return login_session(u,request,response,db)
+@app.post('/api/auth/oauth/{provider}/start')
+def oauth_start(provider: Literal['yandex', 'vk'], request: Request, response: Response,
+                db: DBSession = Depends(get_db)):
+    if provider not in oauth.enabled():
+        raise HTTPException(404, 'Этот способ входа ещё не подключён.')
+    if str(request.base_url).rstrip('/') != oauth.origin():
+        raise HTTPException(400, 'Откройте BizIT по адресу, указанному в настройках входа.')
+    auth.limit_attempts(request.client.host if request.client else '', 'oauth')
+    state, verifier = token_urlsafe(32), token_urlsafe(48)
+    now = m.now()
+    db.execute(delete(m.OAuthFlow).where(m.OAuthFlow.expires <= now))
+    db.add(m.OAuthFlow(state_hash=digest(state), provider=provider, verifier=verifier,
+                       expires=now + timedelta(seconds=oauth.TTL)))
+    db.commit()
+    response.set_cookie('bizit_oauth_' + provider, state, max_age=oauth.TTL, httponly=True,
+                        secure=config.COOKIE_SECURE, samesite='lax',
+                        path=f'/api/auth/oauth/{provider}/callback')
+    return {'url': oauth.authorize_url(provider, state, verifier)}
+
+
+def oauth_result(provider, error=None):
+    target = '/#oauth=' + error if error else '/'
+    response = RedirectResponse(target, status_code=303, headers={'Referrer-Policy': 'no-referrer'})
+    response.delete_cookie('bizit_oauth_' + provider, path=f'/api/auth/oauth/{provider}/callback',
+                           secure=config.COOKIE_SECURE, httponly=True, samesite='lax')
+    return response
+
+
+@app.get('/api/auth/oauth/{provider}/callback')
+def oauth_callback(provider: Literal['yandex', 'vk'], request: Request, db: DBSession = Depends(get_db)):
+    if provider not in oauth.enabled():
+        return oauth_result(provider, 'unavailable')
+    data = request.query_params
+    if provider == 'vk' and not data.get('code') and data.get('payload'):
+        try:
+            data = json.loads(data['payload'][:8192])
+        except ValueError:
+            return oauth_result(provider, 'expired')
+        if not isinstance(data, dict):
+            return oauth_result(provider, 'expired')
+    state = data.get('state')
+    cookie = request.cookies.get('bizit_oauth_' + provider, '')
+    if not isinstance(state, str) or not state.isascii() or len(state) != 43 or not cookie.isascii() or not compare_digest(state, cookie):
+        return oauth_result(provider, 'expired')
+    verifier = db.scalar(delete(m.OAuthFlow).where(
+        m.OAuthFlow.state_hash == digest(state), m.OAuthFlow.provider == provider,
+        m.OAuthFlow.expires > m.now(),
+    ).returning(m.OAuthFlow.verifier))
+    db.commit()
+    if not verifier:
+        return oauth_result(provider, 'expired')
+    code, device_id = data.get('code'), data.get('device_id')
+    if not isinstance(code, str) or not 1 <= len(code) <= 4096:
+        return oauth_result(provider, 'cancelled')
+    if provider == 'vk' and (not isinstance(device_id, str) or not 1 <= len(device_id) <= 256):
+        return oauth_result(provider, 'unavailable')
+    try:
+        subject, name, email = oauth.profile(provider, code, verifier, state, device_id)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        log.warning('oauth_provider=%s sign_in_failed', provider)
+        return oauth_result(provider, 'unavailable')
+
+    subject = digest(oauth.client_id(provider) + ':' + subject)
+    identity_key = (provider, subject)
+    identity = db.get(m.OAuthIdentity, identity_key)
+    response = oauth_result(provider)
+    if identity:
+        login_session(db.get(m.User, identity.user_id), request, response, db)
+        return response
+
+    if not email:
+        email = provider + '-' + subject + oauth.ALIAS_SUFFIX
+    if email in config.EVIDENCE_REVIEWER_EMAILS or db.scalar(select(m.User.id).where(m.User.email == email)):
+        return oauth_result(provider, 'email_exists')
+    user = m.User(name=name, email=email, password_hash=DUMMY_PASSWORD_HASH, profile={})
+    db.add(user)
+    try:
+        db.flush()
+        db.add(m.OAuthIdentity(provider=provider, subject=subject, user_id=user.id))
+        login_session(user, request, response, db)
+    except IntegrityError:
+        db.rollback()
+        identity = db.get(m.OAuthIdentity, identity_key)
+        if not identity:
+            return oauth_result(provider, 'email_exists')
+        login_session(db.get(m.User, identity.user_id), request, response, db)
+    return response
+
+
 @app.post('/api/auth/logout')
 def logout(request:Request,response:Response,db:DBSession=Depends(get_db)):
     token=request.cookies.get(COOKIE,''); sess=db.get(m.Session,digest(token)) if token else None
@@ -436,10 +531,11 @@ async def extract_attachment(
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     lock_member(db, u, cid)
-    usage = charge_ai_call(db, u, config.POLZA_MODEL)
+    model = config.POLZA_OCR_MODEL
+    usage = charge_ai_call(db, u, model)
     db.commit()
     try:
-        result = await attachments.recognize_photo(*image)
+        result = await attachments.recognize_photo(*image, model=model)
     except llm.LLMError as error:
         usage.status = 'error'
         db.commit()
@@ -697,7 +793,7 @@ async def send(cid:str,body:s.TextIn,u:m.User=Depends(get_user),db:DBSession=Dep
     if memory:
         c.context = {**c.context, 'conversation': memory}
     db.commit()
-    if body.automatic_speech and speech_enabled():
+    if body.automatic_speech and speech_enabled() and not config.TIMEWEB_WSGI:
         speech_prefetches[reply.id] = asyncio.create_task(prefetch_speech(cid, reply.id, u.id))
     return {'ok': True, 'context': chat_out(c)['context'],
             'messages': [message_out(user_message, u.id), message_out(reply, u.id, follow_up, c.context.get('interview', {}).get('report_ids', ()))]}

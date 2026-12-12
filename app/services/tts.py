@@ -1,6 +1,5 @@
 """Server adapter for speech synthesis and bounded speech input."""
 
-import asyncio
 import base64
 import binascii
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from time import perf_counter
 import httpx
 
 from app import config
+from app.compat import TimeoutError, timeout
 
 MAX_AUDIO = 2 * 1024 * 1024
 MAX_SPEECH = 2400
@@ -101,7 +101,7 @@ async def synthesize(text, *, model, voice):
     started = perf_counter()
     try:
         # A total deadline also bounds responses that slowly deliver bytes.
-        async with asyncio.timeout(TIMEOUT), httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with timeout(TIMEOUT), httpx.AsyncClient(timeout=TIMEOUT) as client:
             async with client.stream(
                 'POST', config.POLZA_BASE_URL + '/audio/speech',
                 headers={'Authorization': 'Bearer ' + config.POLZA_API_KEY},

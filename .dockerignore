@@ -8,3 +8,6 @@ uploads
 .local
 .env.*
 *.db-*
+
+.timeweb-venv
+.timeweb-data

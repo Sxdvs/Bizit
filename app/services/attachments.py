@@ -1,6 +1,5 @@
 """Extract editable text without persisting the uploaded files."""
 
-import asyncio
 import base64
 import logging
 from datetime import datetime, timezone
@@ -11,6 +10,7 @@ import httpx
 from PIL import Image, ImageOps
 
 from app import config
+from app.compat import TimeoutError, timeout
 from app.services import chat_files
 from app.services.llm import LLMError
 from app.services.pdf_text import CHAT_PDF_LIMIT
@@ -114,7 +114,7 @@ async def transcribe(data, mime, *, model=None):
     payload = {'model': model or config.POLZA_STT_MODEL, 'language': 'ru', 'response_format': 'json',
                'file': f'data:{AUDIO_TYPES[mime]};base64,{audio}'}
     try:
-        async with asyncio.timeout(50), httpx.AsyncClient(timeout=45) as client:
+        async with timeout(50), httpx.AsyncClient(timeout=45) as client:
             response = await client.post(
                 config.POLZA_BASE_URL + '/audio/transcriptions',
                 headers={'Authorization': 'Bearer ' + config.POLZA_API_KEY},
@@ -148,10 +148,10 @@ async def transcribe(data, mime, *, model=None):
     return {'text': text.strip()}
 
 
-async def recognize_photo(mime, image):
+async def recognize_photo(mime, image, *, model):
     image_url = f'data:{mime};base64,' + base64.b64encode(image).decode('ascii')
     body = {
-        'model': config.POLZA_MODEL,
+        'model': model,
         'messages': [
             {'role': 'system', 'content': PHOTO_PROMPT},
             {'role': 'user', 'content': [
@@ -174,7 +174,8 @@ async def recognize_photo(mime, image):
                 raise PhotoUnavailable(retry_delay(response.headers.get('Retry-After')))
             response.raise_for_status()
             return result_text(response.json()['choices'][0]['message']['content'])
-    except httpx.HTTPStatusError:
+    except httpx.HTTPStatusError as error:
+        logging.getLogger('uvicorn.error').warning('photo_upstream_status=%s', error.response.status_code)
         raise LLMError('Не удалось обработать фото.') from None
     except (httpx.RequestError, ValueError, KeyError, TypeError, IndexError):
         raise PhotoUnavailable() from None

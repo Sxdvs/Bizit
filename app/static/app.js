@@ -233,6 +233,31 @@ function gate() {
         }
     });
     card.append(el('h1', {}, registering ? 'Создайте аккаунт' : 'Войдите в BizIT'), form, toggle);
+    const labels = {yandex:'Войти через Яндекс ID', vk:'Войти через VK ID'};
+    for (const provider of health?.oauth_providers || []) {
+        if (!Object.hasOwn(labels, provider)) continue;
+        const social = btn(labels[provider], wrap(async () => {
+            social.disabled = true;
+            try {
+                const {url} = await api('/auth/oauth/'+provider+'/start', 'POST');
+                location.assign(url);
+            } finally {
+                social.disabled = false;
+            }
+        }));
+        card.append(social);
+    }
+    const oauthCode = new URLSearchParams(location.hash.slice(1)).get('oauth');
+    const oauthErrors = {
+        expired:'Сеанс входа истёк. Попробуйте ещё раз.',
+        cancelled:'Вход отменён.',
+        unavailable:'Войти через этот сервис не удалось. Попробуйте ещё раз.',
+        email_exists:'Аккаунт с такой почтой уже есть. Войдите прежним способом.',
+    };
+    if (oauthCode && Object.hasOwn(oauthErrors, oauthCode)) {
+        error.textContent = oauthErrors[oauthCode];
+        history.replaceState(null, '', location.pathname + location.search);
+    }
     if (health?.local_demo) card.append(txt('Демо-база: синтетические аккаунты, AI отключён.'));
 }
 async function refresh() {

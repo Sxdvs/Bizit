@@ -12,3 +12,6 @@ uploads/
 *.log
 playwright-report/
 test-results/
+
+.timeweb-venv/
+.timeweb-data/

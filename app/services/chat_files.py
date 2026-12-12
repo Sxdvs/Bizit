@@ -2,6 +2,7 @@
 import base64
 from io import BytesIO
 import json
+from pathlib import Path
 import subprocess
 import sys
 import wave
@@ -27,7 +28,8 @@ class AttachmentError(ValueError):
 
 
 def read_pdf(data, *, labeled=False):
-    command = [sys.executable, '-m', 'app.services.pdf_text']
+    worker = Path(__file__).with_name('pdf_text.py')
+    command = [config.PYTHON_WORKER or sys.executable, str(worker)]
     if labeled:
         command.append('--chat')
     try:

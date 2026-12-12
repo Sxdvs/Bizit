@@ -1,4 +1,4 @@
-"""Local Telegram polling, account pairing, and BizIT chat navigation."""
+"""Telegram polling, account pairing, and BizIT chat navigation."""
 
 import asyncio
 from datetime import timedelta
@@ -6,6 +6,7 @@ import json
 import logging
 import re
 from secrets import compare_digest, token_hex, token_urlsafe
+from time import monotonic
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -40,7 +41,7 @@ def settings():
                         (url.scheme == 'https' or (url.scheme == 'http' and url.hostname in ('127.0.0.1', 'localhost'))))
     except ValueError:
         return None
-    if (config.TELEGRAM_RUN_LOCAL and not config.BIZIT_LOCAL_DEMO and valid_origin
+    if ((config.TELEGRAM_RUN_LOCAL or config.TELEGRAM_RUN_CRON) and not config.BIZIT_LOCAL_DEMO and valid_origin
             and re.fullmatch(r'\d{1,20}:[A-Za-z0-9_-]{20,100}', token)):
         return token.split(':', 1)[0], origin.rstrip('/')
     return None
@@ -305,23 +306,41 @@ class Bot:
             await self.api('setMyCommands', commands=[{'command':key, 'description':value} for key, value in COMMANDS.items()])
         except TelegramError as error:
             log.warning('telegram_command_setup_status=%s', error.status)
+        offset = self.saved_offset()
+        while True:
+            offset = await self.poll_batch(offset, wait=25)
+
+    def saved_offset(self):
         with SessionLocal() as db:
             cursor = db.get(m.TelegramCursor, self.bot_id)
-            offset = cursor.offset if cursor and cursor.updated_at > m.now() - timedelta(days=6) else 0
-        while True:
-            batch = await self.api('getUpdates', offset=offset, timeout=25,
-                                   allowed_updates=['message', 'callback_query'])
-            for item in batch:
-                try:
-                    await self.handle(item)
-                except TelegramError:
-                    raise
-                except Exception as error:
-                    log.error('telegram_update_failed type=%s', type(error).__name__)
-                offset = item['update_id'] + 1
-                with SessionLocal() as db:
-                    db.merge(m.TelegramCursor(bot_id=self.bot_id, offset=offset, updated_at=m.now()))
-                    db.commit()
+            return cursor.offset if cursor and cursor.updated_at > m.now() - timedelta(days=6) else 0
+
+    async def poll_batch(self, offset, *, wait, limit=100, deadline=None):
+        batch = await self.api('getUpdates', offset=offset, timeout=wait, limit=limit,
+                               allowed_updates=['message', 'callback_query'])
+        for item in batch:
+            if deadline is not None and monotonic() >= deadline:
+                break
+            try:
+                await self.handle(item)
+            except TelegramError:
+                raise
+            except Exception as error:
+                log.error('telegram_update_failed type=%s', type(error).__name__)
+            offset = item['update_id'] + 1
+            with SessionLocal() as db:
+                db.merge(m.TelegramCursor(bot_id=self.bot_id, offset=offset, updated_at=m.now()))
+                db.commit()
+        return offset
+
+
+async def run_once(active):
+    # The cron command takes a filesystem lock before calling this function.
+    logging.getLogger('httpx').setLevel(logging.WARNING)
+    logging.getLogger('httpcore').setLevel(logging.WARNING)
+    async with httpx.AsyncClient(timeout=35) as client:
+        bot = Bot(client, config.TELEGRAM_BOT_TOKEN, *active)
+        await bot.poll_batch(bot.saved_offset(), wait=0, limit=8, deadline=monotonic() + 40)
 
 
 async def run(active):
