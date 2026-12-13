@@ -1,2 +1,33 @@
-.bizai{display:inline-block;line-height:0;vertical-align:middle;width:var(--bizai-size,160px)}
+.bizai{display:inline-block;line-height:0;vertical-align:middle;width:var(--bizai-size,160px);max-width:100%;pointer-events:none}
 .bizai svg{display:block;width:100%;height:auto;overflow:visible}
+.bizai .sleep .eyes{animation:none}
+.bizai .sleep .body-motion{animation:breathe 5s ease-in-out infinite}
+.brand.brand-vector{display:block;position:relative;width:min(144px,100%);color:#171717;line-height:0;letter-spacing:normal;flex:none}
+.brand.brand-vector::before{display:none}
+.brand-vector>svg{display:block;width:100%;height:auto;overflow:visible}
+.brand-mascot{position:absolute;display:block;left:2.823529%;top:37%;width:24%;aspect-ratio:1;padding:0!important;border:0!important;background:transparent!important;min-height:0!important;line-height:0;--bizai-size:100%;border-radius:8px;overflow:visible}
+.brand-mascot .bizai,.brand-mascot span,.brand-mascot svg{width:100%;display:block;height:auto}
+.brand-static-dark{display:none!important}:root[data-theme=dark] .brand-static-light{display:none!important}:root[data-theme=dark] .brand-static-dark{display:block!important}
+.brand.brand-entrance{width:min(272px,84%);margin:0 auto 13px}
+.gate>.auth{border-top:1px solid var(--border);border-radius:18px;padding:clamp(22px,5vw,36px);gap:16px;box-shadow:none}
+.gate>.auth>h1{text-align:center;font-size:clamp(23px,4vw,30px);margin:0 0 5px}
+.gate>.auth>.role-choices{width:100%;display:grid;gap:10px}
+.gate .role{display:grid;gap:3px;justify-items:start;text-align:left;min-height:68px;padding:14px 16px;border-radius:12px;background:var(--canvas);border:1px solid var(--border)}
+.gate .role:hover,.gate .role:focus-visible{border-color:#E73446}
+.gate .role small{font-weight:400;font-size:12px;line-height:1.35}
+.gate .role:disabled{opacity:.6}
+.gate .auth>button:not(.primary):not(.role){min-height:36px}
+.mascot-flight{position:fixed;z-index:10000;pointer-events:none;transform-origin:top left;--bizai-size:100%;line-height:0}
+.mascot-arriving{visibility:hidden!important}
+.welcome-mascot{--bizai-size:100px;margin:0 auto 12px;display:grid;place-items:center;min-height:100px}
+@media(max-width:680px){
+ .has-mascot .dock-layout{display:grid;grid-template-columns:46px minmax(0,1fr);gap:5px;align-items:end}
+ .has-mascot .mascot-anchor{display:block}
+ .has-mascot .mascot-host{--bizai-size:46px;margin:0 0 8px;min-height:44px}
+ .mascot-anchor .activity-cloud{display:none}
+ .gate>.auth{padding:22px;gap:13px}
+ .brand.brand-entrance{width:min(232px,84%)}
+}
+@media(prefers-reduced-motion:reduce){.mascot-flight{display:none}.mascot-arriving{visibility:visible!important}}
+
+:root[data-theme=dark] .brand.brand-vector{color:#fff}

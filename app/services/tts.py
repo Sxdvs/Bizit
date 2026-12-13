@@ -10,6 +10,7 @@ from time import perf_counter
 import httpx
 
 from app import config
+from app.services import ai_http
 from app.compat import TimeoutError, timeout
 
 MAX_AUDIO = 2 * 1024 * 1024
@@ -101,9 +102,9 @@ async def synthesize(text, *, model, voice):
     started = perf_counter()
     try:
         # A total deadline also bounds responses that slowly deliver bytes.
-        async with timeout(TIMEOUT), httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with timeout(TIMEOUT), ai_http.client() as client:
             async with client.stream(
-                'POST', config.POLZA_BASE_URL + '/audio/speech',
+                'POST', config.POLZA_BASE_URL + '/audio/speech', timeout=TIMEOUT,
                 headers={'Authorization': 'Bearer ' + config.POLZA_API_KEY},
                 json={'model': model, 'input': text, 'voice': voice, 'response_format': 'mp3'},
             ) as response:

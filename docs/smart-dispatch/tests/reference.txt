@@ -1,0 +1,14 @@
+test_retry_expiry (test_engine.DispatchTest.test_retry_expiry) ... ok
+test_same_executor_race (test_engine.DispatchTest.test_same_executor_race) ... ok
+test_same_order_race (test_engine.DispatchTest.test_same_order_race) ... ok
+test_stale (test_engine.DispatchTest.test_stale) ... ok
+test_features (test_engine.MathTest.test_features) ... ok
+test_learning (test_engine.MathTest.test_learning) ... ok
+test_priority (test_engine.MathTest.test_priority) ... ok
+test_profiles (test_engine.MathTest.test_profiles) ... ok
+test_rank (test_engine.MathTest.test_rank) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.299s
+
+OK

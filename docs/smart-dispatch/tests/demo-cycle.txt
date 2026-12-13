@@ -1,0 +1,207 @@
+request_id=d9897726bf1343dba8ffe3da9e76c2e0 method=POST status=403 duration_ms=2
+request_id=f1db680cf11e4549a630270c9713cf84 method=POST status=404 duration_ms=6
+request_id=fed9238933c84317898ff4c7bd43a65e method=POST status=409 duration_ms=3
+request_id=4881d40108a044e890c73b41ff4a97ba method=POST status=409 duration_ms=5
+request_id=7b77a45f6240477aa79bd671604adda1 method=POST status=403 duration_ms=5
+{
+  "fallback": "PASS",
+  "result": "PASS",
+  "provider": "DocumentLab (синтетический)",
+  "pool": {
+    "registered": 8,
+    "eligible": 2,
+    "regional": 17
+  },
+  "payment": {
+    "status": "released",
+    "terms_version": 1,
+    "price_rub": 100000,
+    "simulated": true,
+    "checkout_url": null
+  },
+  "learning_before": {
+    "acceptance_labels": 0,
+    "completion_labels": 0
+  },
+  "learning_after": {
+    "acceptance_labels": 1,
+    "completion_labels": 1
+  },
+  "weight_changes": [
+    {
+      "id": "technical_skills",
+      "name": "Технические компетенции",
+      "before_bps": 517,
+      "after_bps": 542,
+      "delta_bps": 25
+    },
+    {
+      "id": "portfolio_similarity",
+      "name": "Семантическая близость портфолио",
+      "before_bps": 372,
+      "after_bps": 387,
+      "delta_bps": 15
+    },
+    {
+      "id": "tech_compatibility",
+      "name": "Совместимость технологий",
+      "before_bps": 424,
+      "after_bps": 448,
+      "delta_bps": 24
+    },
+    {
+      "id": "complexity_fit",
+      "name": "Соответствие сложности",
+      "before_bps": 458,
+      "after_bps": 482,
+      "delta_bps": 24
+    },
+    {
+      "id": "ready_solution",
+      "name": "Готовое решение",
+      "before_bps": 312,
+      "after_bps": 327,
+      "delta_bps": 15
+    },
+    {
+      "id": "industry_experience",
+      "name": "Отраслевой опыт",
+      "before_bps": 326,
+      "after_bps": 313,
+      "delta_bps": -13
+    },
+    {
+      "id": "process_experience",
+      "name": "Опыт бизнес-процесса",
+      "before_bps": 325,
+      "after_bps": 305,
+      "delta_bps": -20
+    },
+    {
+      "id": "project_scale_fit",
+      "name": "Масштаб прошлых проектов",
+      "before_bps": 261,
+      "after_bps": 286,
+      "delta_bps": 25
+    },
+    {
+      "id": "industry_requirements",
+      "name": "Отраслевые требования",
+      "before_bps": 361,
+      "after_bps": 385,
+      "delta_bps": 24
+    },
+    {
+      "id": "verified_skills",
+      "name": "Подтверждённость компетенций",
+      "before_bps": 396,
+      "after_bps": 421,
+      "delta_bps": 25
+    },
+    {
+      "id": "budget_fit",
+      "name": "Бюджетная совместимость",
+      "before_bps": 237,
+      "after_bps": 214,
+      "delta_bps": -23
+    },
+    {
+      "id": "price_value",
+      "name": "Стоимость услуг",
+      "before_bps": 383,
+      "after_bps": 358,
+      "delta_bps": -25
+    },
+    {
+      "id": "pay_per_effort",
+      "name": "Вознаграждение на трудозатраты",
+      "before_bps": 603,
+      "after_bps": 580,
+      "delta_bps": -23
+    },
+    {
+      "id": "economic_attractiveness",
+      "name": "Экономическая привлекательность",
+      "before_bps": 523,
+      "after_bps": 515,
+      "delta_bps": -8
+    },
+    {
+      "id": "maintenance_cost",
+      "name": "Стоимость сопровождения",
+      "before_bps": 239,
+      "after_bps": 231,
+      "delta_bps": -8
+    },
+    {
+      "id": "capacity",
+      "name": "Свободные ресурсы",
+      "before_bps": 394,
+      "after_bps": 386,
+      "delta_bps": -8
+    },
+    {
+      "id": "delivery_speed",
+      "name": "Скорость выполнения",
+      "before_bps": 379,
+      "after_bps": 361,
+      "delta_bps": -18
+    },
+    {
+      "id": "response_speed",
+      "name": "Скорость ответа",
+      "before_bps": 374,
+      "after_bps": 369,
+      "delta_bps": -5
+    },
+    {
+      "id": "activity",
+      "name": "Активность",
+      "before_bps": 387,
+      "after_bps": 404,
+      "delta_bps": 17
+    },
+    {
+      "id": "low_competition",
+      "name": "Низкая конкуренция",
+      "before_bps": 322,
+      "after_bps": 314,
+      "delta_bps": -8
+    },
+    {
+      "id": "successful_orders",
+      "name": "Успешные заказы",
+      "before_bps": 417,
+      "after_bps": 410,
+      "delta_bps": -7
+    },
+    {
+      "id": "low_cancellation_risk",
+      "name": "Низкий риск отмены",
+      "before_bps": 452,
+      "after_bps": 445,
+      "delta_bps": -7
+    },
+    {
+      "id": "on_time_delivery",
+      "name": "Соблюдение сроков",
+      "before_bps": 401,
+      "after_bps": 394,
+      "delta_bps": -7
+    },
+    {
+      "id": "acceptance_probability",
+      "name": "Вероятность принятия (история)",
+      "before_bps": 531,
+      "after_bps": 521,
+      "delta_bps": -10
+    },
+    {
+      "id": "quality",
+      "name": "Качество проектов",
+      "before_bps": 606,
+      "after_bps": 602,
+      "delta_bps": -4
+    }
+  ]
+}

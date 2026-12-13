@@ -1,4 +1,5 @@
 -r requirements.txt
 psycopg[binary]>=3.2,<4
-# Alembic is required when the migration task is implemented.
-alembic>=1.13,<2
+alembic>=1.13.3,<2
+# Optional ASGI project-chat notifications; Timeweb WSGI continues to poll.
+wsproto>=1.2,<2

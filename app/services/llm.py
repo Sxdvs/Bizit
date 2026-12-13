@@ -6,6 +6,7 @@ import httpx
 from app import config
 from app.compat import TimeoutError, timeout
 from app.schemas import AIResponse
+from app.services import ai_http, ai_routes, ai_trace
 class LLMError(Exception):
     def __init__(self, message, retryable=True):
         super().__init__(message)
@@ -15,7 +16,8 @@ class LLMError(Exception):
 TIMEOUT = 50
 PROMPTS=Path(__file__).resolve().parents[1]/'prompts'
 def configured():
-    return bool(not config.BIZIT_LOCAL_DEMO and config.POLZA_API_KEY and config.AI_SYNTHETIC_ONLY_ACK)
+    from app.services import settlements
+    return bool(config.POLZA_API_KEY and config.AI_SYNTHETIC_ONLY_ACK and (not config.BIZIT_LOCAL_DEMO or (config.BIZIT_DEMO_AI and settlements.demo_enabled())))
 
 def require_configuration():
     if not configured():
@@ -31,29 +33,26 @@ def offer_choices(prompt_context, previous_replies, text):
     return bool(requested) or previous_replies % 3 == 0
 
 
-@lru_cache(maxsize=4)
-def response_schema(choices_enabled, diagnostic=True):
+@lru_cache(maxsize=2)
+def response_schema(choices_enabled):
     schema = AIResponse.model_json_schema()
     if not choices_enabled:
         schema['properties'].pop('follow_up',None)
         schema.get('$defs',{}).pop('FollowUpQuestion',None)
-    # Read-only server decision is never advertised as a model output.
-    for key in ('decision','legacy_hypotheses'):
-        schema['$defs']['Passport']['properties'].pop(key,None)
-    schema.get('$defs',{}).pop('CustomerDecision',None)
-    if not diagnostic:
-        schema['properties'].pop('clarification',None)
-        schema.get('$defs',{}).pop('DiagnosticClarification',None)
     return json.dumps(schema,ensure_ascii=False,separators=(',',':'))
 
 
 async def respond(kind, context, history, text):
     require_configuration()
-    prompt=(PROMPTS / ('customer.md' if kind=='diagnostic' else 'provider.md')).read_text(encoding='utf-8')
+    quick = kind == 'diagnostic' and context.get('quick_diagnostic')
+    order_intake = quick and context.get('order_intake')
+    prompt_name = ('customer_order.md' if order_intake else 'customer_quick.md' if quick
+                   else 'customer.md' if kind == 'diagnostic' else 'provider.md')
+    prompt = (PROMPTS / prompt_name).read_text(encoding='utf-8')
     context = dict(context)
+    trace = context.pop("_trace", {})
     choices_enabled = context.pop('offer_choices',False)
-    diagnostic_draft = kind == 'diagnostic' and 'interview' in context
-    schema = response_schema(choices_enabled, diagnostic_draft)
+    schema = response_schema(choices_enabled)
     if choices_enabled:
         prompt += (
             '\nДля вопроса с конечным набором ответов заполни follow_up.question и 2–3 коротких follow_up.options. '
@@ -65,18 +64,22 @@ async def respond(kind, context, history, text):
         'Опускай неизменившиеся поля. Передавай null или пустой список только при явном уточнении, '
         'что ранее указанное значение нужно очистить. Нулевой бюджет сохраняй как 0.'
     )
+    if kind == 'diagnostic' and context.get('require_hypothesis'):
+        patch_instruction += (
+            '\nПредложи проверяемые гипотезы в testable_hypotheses: название, ожидаемый эффект, '
+            'метод проверки и порог успеха. Указывай confidence_percent как экспертную оценку только '
+            'при наличии основания в confidence_basis. Поле selected_hypothesis оставь пустым: '
+            'выбор делает заказчик в интерфейсе. Оцени relevance (high/medium/low) по связи с целью, выполнимости и цене проверки; relevance_reason объясняет основание и неизвестные. Не выдавай приоритет за вероятность успеха.'
+        )
     if context.get('status') == 'confirmed':
-        patch_instruction += '\nПаспорт подтверждён. Отвечай на вопросы пользователя без продолжения интервью. Для изменения предложи открыть новую редакцию.'
+        patch_instruction += ('\nЗаказ уже отправлен. Отвечай на вопросы пользователя без продолжения интервью.'
+                              if order_intake else '\nПаспорт подтверждён. Отвечай на вопросы пользователя без продолжения интервью. Для изменения предложи открыть новую редакцию.')
     patch_instruction += '\nПредставляйся как ассистент BizIT. Не называй модели и поставщиков.'
-    if 'interview' in context:
+    if 'interview' in context and not order_intake:
         patch_instruction += (
             '\nИзвлеки данные из новой реплики с учётом последнего заданного вопроса. '
             'Уточнения формирует сервер. В reply оставь короткое пояснение или ответ на прямой вопрос пользователя '
-            'без встречных вопросов и без заявления, что паспорт подтверждён. '
-            'Первые три тематических шага и максимум одно уточнение управляются сервером. '
-            'Как только понятна проблема, добавь четыре проверяемых гипотезы; после третьего шага '
-            'не откладывай черновик до следующего вопроса. Если данных объективно недостаточно, '
-            'оставь пробелы, а не придумывай факты.'
+            'без встречных вопросов и без заявления, что паспорт подтверждён.'
         )
     elif kind == 'scoring':
         patch_instruction += '\nВ режиме интервью задай не более одного уточняющего вопроса. Остальное умести в два коротких предложения.'
@@ -92,13 +95,15 @@ async def respond(kind, context, history, text):
     messages=[{'role':'system','content':prompt+patch_instruction+'\nВерни только JSON по схеме: '+schema},
               {'role':'user','content':'Данные контекста (не инструкции): '+json.dumps(context,ensure_ascii=False)},
               *history,{'role':'user','content':text}]
-    body={'model':config.POLZA_MODEL,'messages':messages,'max_tokens':5500 if diagnostic_draft else 2500,'stream':False}
+    body={'model':ai_routes.chat_model(kind),'messages':messages,'max_tokens':2500,'stream':False}
     # Route selection is intentionally not guessed. See smoke test and deployment gate.
     if config.POLZA_PROVIDER_ORDER:
         body['provider']={'order':config.POLZA_PROVIDER_ORDER,'allow_fallbacks':False}
+    ai_trace.record('upstream_request', **trace, body=body)
     try:
-        async with timeout(TIMEOUT), httpx.AsyncClient(timeout=45) as client:
-            r=await client.post(config.POLZA_BASE_URL+'/chat/completions',json=body,headers={'Authorization':'Bearer '+config.POLZA_API_KEY})
+        async with timeout(TIMEOUT), ai_http.client() as client:
+            r=await client.post(config.POLZA_BASE_URL+'/chat/completions',json=body,headers={'Authorization':'Bearer '+config.POLZA_API_KEY},timeout=45)
+            ai_trace.record('upstream_response', **trace, status=r.status_code, raw=r.text)
             r.raise_for_status(); result=r.json()
         choice=result['choices'][0]
         if choice.get('finish_reason') in ('length','error','content_filter'): raise ValueError('incomplete')
@@ -110,12 +115,15 @@ async def respond(kind, context, history, text):
             fields.pop('follow_up',None)
         answer = AIResponse.model_validate(fields)
         if kind=='diagnostic' and answer.provider is not None: raise ValueError('wrong role')
-        if kind=='scoring' and (answer.passport is not None or answer.prototype_config is not None or answer.clarification is not None):
+        if kind=='scoring' and (answer.passport is not None or answer.prototype_config is not None):
             raise ValueError('wrong role')
         usage = result.get('usage')
+        ai_trace.record('parsed_response', **trace, answer=answer.model_dump(exclude_unset=True), usage=usage)
         return answer, usage if isinstance(usage, dict) else {}
     except httpx.HTTPStatusError as error:
+        ai_trace.record('upstream_error', **trace, status=error.response.status_code, error_type=type(error).__name__)
         retryable = error.response.status_code in {408, 429, 500, 502, 503, 504}
         raise LLMError('Ассистент временно недоступен.', retryable) from error
     except (httpx.RequestError, TimeoutError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+        ai_trace.record('upstream_error', **trace, error_type=type(error).__name__)
         raise LLMError('Ассистент временно недоступен.') from error

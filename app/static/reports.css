@@ -55,74 +55,12 @@
     border-radius: 4px;
     background: #e9dfcd;
 }
-report-emblem :is(img,video) {
+report-emblem img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
-report-emblem video { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
-report-emblem[data-playing] video { opacity: 1; }
-@media (prefers-reduced-motion: reduce) {
-    report-emblem video { display: none; }
-}
-
-/* Compact passport card with details on demand. */
-.passport-card {
-    display: grid;
-    gap: 10px;
-    min-width: 0;
-    padding: 13px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface);
-    overflow-wrap: anywhere;
-}
-.passport-card h2 { margin: 0; font-size: .94rem; font-weight: 650; }
-.passport-card p { margin: 0; }
-.passport-progress {
-    --progress-color: var(--accent);
-    --completed-color: #276141;
-    display: grid;
-    gap: 7px;
-    min-width: 0;
-}
-[data-theme="dark"] .passport-progress { --completed-color: #9cdaad; }
-.passport-progress.complete { --progress-color: var(--completed-color); }
-.passport-progress-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 8px;
-}
-.passport-progress-heading strong {
-    color: var(--progress-color);
-    font-size: .85rem;
-    font-variant-numeric: tabular-nums;
-}
-.passport-progress progress {
-    appearance: none;
-    width: 100%;
-    height: 4px;
-    overflow: hidden;
-    border: 0;
-    border-radius: 999px;
-    background: var(--raised);
-    color: var(--progress-color);
-}
-.passport-progress progress::-webkit-progress-bar { background: var(--raised); border-radius: inherit; }
-.passport-progress progress::-webkit-progress-value { background: var(--progress-color); border-radius: inherit; }
-.passport-progress progress::-moz-progress-bar { background: var(--progress-color); border-radius: inherit; }
-.passport-content > summary {
-    cursor: pointer;
-    width: fit-content;
-    padding-block: 4px;
-    font-size: .82rem;
-}
-.passport-body { display: grid; gap: 12px; padding-top: 9px; }
-.passport-state { color: var(--muted); font-size: .8rem; }
-.passport-guidance summary { cursor: pointer; font-weight: 650; }
-.passport-guidance ul { margin-block: 6px; padding-inline-start: 1.2em; }
 
 .passport-highlights, .pilot-results {
     display: grid;

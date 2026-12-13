@@ -1,6 +1,7 @@
-import base64
 import json
 from io import BytesIO
+from email.parser import BytesParser
+from email.policy import default
 
 import httpx
 from fastapi.testclient import TestClient
@@ -12,7 +13,6 @@ from app import config
 from app.db import engine
 from app.main import app
 from test_core import H, create
-from stage2_support import regression_fields, confirm_project
 
 
 def mock_http(monkeypatch, handler):
@@ -22,6 +22,13 @@ def mock_http(monkeypatch, handler):
     monkeypatch.setattr(httpx, 'AsyncClient', lambda **kwargs: original(
         transport=httpx.MockTransport(handler), **kwargs
     ))
+
+
+def multipart_fields(request):
+    assert request.headers['content-type'].startswith('multipart/form-data;')
+    message = BytesParser(policy=default).parsebytes(
+        b'Content-Type: ' + request.headers['content-type'].encode() + b'\r\n\r\n' + request.content)
+    return {part.get_param('name', header='content-disposition'): part for part in message.iter_parts()}
 
 
 def chat_response(**answer):
@@ -99,13 +106,12 @@ def test_attachment_extraction_access_and_retry(monkeypatch):
 
     def upstream(request):
         if request.url.path.endswith('/audio/transcriptions'):
-            assert request.headers['content-type'] == 'application/json'
-            payload = json.loads(request.content)
-            assert payload['model'] == config.POLZA_STT_MODEL
-            assert payload['language'] == 'ru' and payload['response_format'] == 'json'
-            mime, encoded = payload['file'].split(',', 1)
-            assert mime == 'data:audio/webm;base64'
-            assert base64.b64decode(encoded) == audio
+            payload = multipart_fields(request)
+            assert payload['model'].get_content() == config.POLZA_STT_MODEL
+            assert payload['language'].get_content() == 'ru' and payload['response_format'].get_content() == 'json'
+            assert payload['file'].get_content_type() == 'audio/webm'
+            assert payload['file'].get_filename() == 'recording.webm'
+            assert payload['file'].get_payload(decode=True) == audio
             return httpx.Response(200, json={'text':'Тестовая запись'})
         body = json.loads(request.content)
         assert body['model'] == config.POLZA_OCR_MODEL
@@ -194,9 +200,10 @@ def test_voice_errors_distinguish_temporary_failure_and_silence(monkeypatch):
 
     routes = []
     def transcribe_audio(request):
-        payload = json.loads(request.content)
-        assert payload['file'] == 'data:audio/wav;base64,' + base64.b64encode(b'synthetic audio').decode()
-        routes.append(payload['model'])
+        payload = multipart_fields(request)
+        assert payload['file'].get_content_type() == 'audio/wav'
+        assert payload['file'].get_payload(decode=True) == b'synthetic audio'
+        routes.append(payload['model'].get_content())
         return next(outcomes)
 
     mock_http(monkeypatch, transcribe_audio)
@@ -220,7 +227,7 @@ def test_voice_errors_distinguish_temporary_failure_and_silence(monkeypatch):
         ] * 3 + [config.POLZA_STT_MODEL]
 
 
-def test_interview_has_four_questions_and_closes_on_confirmable_passport(monkeypatch):
+def test_interview_has_five_questions_and_closes_on_confirmable_passport(monkeypatch):
     from app.schemas import AIResponse, Passport
     from app.services import llm
     turns = []
@@ -229,8 +236,9 @@ def test_interview_has_four_questions_and_closes_on_confirmable_passport(monkeyp
         turns.append(text)
         if text == 'Передаю полное описание':
             return AIResponse(reply='А какой ещё канал нужен?', passport=Passport(
-                **regression_fields(), industry='Торговля', process='Накладные', pain='Ручной ввод', goal='Быстрее готовить черновики',
-                kpi=['Время подготовки'], skills=['1С', 'обработка документов'], budget_rub=None,
+                industry='Розница', process='Продвижение', pain='Нет рекламы', goal='400 000 ₽ в месяц',
+                kpi=['Выручка за месяц по данным 1С'], skills=['1С', 'настройка рекламы'],
+                constraints='Рекламные расходы 50 000 ₽', budget_rub=None,
             )), {}
         return AIResponse(reply='Это проверяемый ответ. Есть ещё вопросы?'), {}
 
@@ -250,10 +258,10 @@ def test_interview_has_four_questions_and_closes_on_confirmable_passport(monkeyp
             assert client.post(path, headers=H, json={'text':command}).status_code == 422
         assert not turns
         assert send('О какой сумме речь?')['text'] == 'Это проверяемый ответ.'
-        questions = [send('Данных пока недостаточно')['text'] for _ in range(4)]
+        questions = [send('Данных пока недостаточно')['text'] for _ in range(5)]
         assert all(text.count('?') == 1 for text in questions)
-        assert len(set(questions)) == 4
-        assert 'бюджет работы исполнителя' in questions[2] and 'срок' in questions[2]
+        assert len(set(questions)) == 5
+        assert 'работу исполнителя' in questions[3] and 'Расходы на рекламу' in questions[3]
         incomplete = send('Данных пока недостаточно')
         assert incomplete['passport_report'] and 'компетенции' in incomplete['text'] and '?' not in incomplete['text']
         assert send('Позже уточню')['text'] == 'Это проверяемый ответ.'
@@ -264,7 +272,7 @@ def test_interview_has_four_questions_and_closes_on_confirmable_passport(monkeyp
         assert [msg for msg in saved if msg.get('passport_report')] == [incomplete, complete]
         project = client.get('/api/projects').json()[0]
         assert project['confirmation_gaps'] == [] and project['passport']['budget_rub'] is None
-        assert confirm_project(client, project).is_success
+        assert client.post(f"/api/projects/{project['id']}/confirm", headers=H).is_success
 
 
 def test_private_avatar_reencoded_and_removable():
@@ -290,3 +298,31 @@ def test_private_avatar_reencoded_and_removable():
         assert owner.post('/api/auth/login', headers=H, json={'email':email,'password':password}).json()['avatar_url'] == second.json()['avatar_url']
         assert owner.delete('/api/me/avatar', headers=H).json()['avatar_url'] is None
         assert owner.get(path).status_code == 404
+
+
+def test_stt_configuration_and_safari_upload(monkeypatch):
+    seen = []
+    def upstream(request):
+        parts = multipart_fields(request)
+        seen.append(parts['file'].get_payload(decode=True))
+        assert parts['file'].get_filename() == 'recording.m4a'
+        assert parts['file'].get_content_type() == 'audio/mp4'
+        return httpx.Response(200, json={'text':'   Синтетическая запись   '})
+    mock_http(monkeypatch, upstream)
+    with TestClient(app) as client:
+        create(client, 'customer')
+        cid = client.post('/api/chats', headers=H).json()['id']
+        path = f'/api/chats/{cid}/attachments/voice'
+        headers = {**H, 'Content-Type':'audio/mp4;codecs=mp4a.40.2', 'X-BizIT-Media-Consent':'synthetic'}
+        assert client.get('/api/health').json()['stt_enabled'] is True
+        monkeypatch.setattr(config, 'POLZA_TTS_MODEL', '')
+        assert client.get('/api/health').json()['speech_enabled'] is False
+        assert client.get('/api/health').json()['stt_enabled'] is True
+        monkeypatch.setattr(config, 'AI_SYNTHETIC_ONLY_ACK', False)
+        assert client.post(path, headers=headers, content=b'synthetic M4A').status_code == 503
+        assert client.get('/api/health').json()['stt_enabled'] is False
+        assert seen == []
+        monkeypatch.setattr(config, 'AI_SYNTHETIC_ONLY_ACK', True)
+        assert client.post(path, headers=headers, content=b'synthetic M4A').json() == {'text':'Синтетическая запись'}
+        assert seen == [b'synthetic M4A']
+        assert client.get(f'/api/chats/{cid}/messages').json()['messages'] == []

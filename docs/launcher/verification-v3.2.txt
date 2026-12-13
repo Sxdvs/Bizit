@@ -1,0 +1,65 @@
+BizIT 3.2 — Проверки в среде разработки (без внешних API)
+
+........................................................................ [ 59%]
+..................................................                       [100%]
+122 passed in 28.19s
+
+Frontend:
+
+> test
+> node --test tests/frontend/*.test.js
+
+TAP version 13
+# Subtest: mobile hold, release, transcribe and send once; icons have accessible names
+ok 1 - mobile hold, release, transcribe and send once; icons have accessible names
+  ---
+  duration_ms: 335.96252
+  type: 'test'
+  ...
+# Subtest: pointer cancellation stops capture and does not send
+ok 2 - pointer cancellation stops capture and does not send
+  ---
+  duration_ms: 32.346104
+  type: 'test'
+  ...
+# Subtest: release before permission resolves does not start or upload audio
+ok 3 - release before permission resolves does not start or upload audio
+  ---
+  duration_ms: 11.784092
+  type: 'test'
+  ...
+# Subtest: typing swaps mic for send; desktop voice remains review-first
+ok 4 - typing swaps mic for send; desktop voice remains review-first
+  ---
+  duration_ms: 321.774015
+  type: 'test'
+  ...
+# Subtest: WebSocket connects on the same origin, refreshes and closes with the chat
+ok 5 - WebSocket connects on the same origin, refreshes and closes with the chat
+  ---
+  duration_ms: 39.553673
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 795.673102
+
+Сквозной тест с имитированным API:
+{
+  "result": "PASS",
+  "mock_api_calls": 6,
+  "questions": 5,
+  "provider": "documentlab@example.test",
+  "payment": "released",
+  "acceptance_delta": 1,
+  "completion_delta": 1,
+  "account_switch": "PASS"
+}
+
+Telegram, Timeweb, TTS исключены из выбранного регрессионного набора. Реальные браузер и API не проверены.

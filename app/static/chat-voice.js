@@ -1,14 +1,8 @@
-'use strict';
+import { waitForRetry } from './api.js';
+import { activityCloud, el, iconButton, preference } from './ui.js?v=40';
 
 const voicePlayer = new Audio();
 const autoSpeechKey = 'bizit-auto-speech';
-
-function preference(key, value) {
-    try {
-        if (value !== undefined) localStorage.setItem(key, value);
-        return localStorage.getItem(key);
-    } catch { return null; }
-}
 
 let audioContext, analyser, audioSamples;
 
@@ -28,15 +22,16 @@ function unlockSpeech() {
     if (audioContext.state !== 'running') audioContext.resume().catch(() => {});
 }
 
-function chatVoice(chatId, mascot, mascotMotion) {
+export function chatVoice(chatId, userId, mascot, mascotMotion, health) {
     const lifetime = new AbortController();
     const cache = new Map(), pending = new Map(), controls = new Map();
     const work = new Set();
-    const preferenceKey = autoSpeechKey + ':' + me.id;
+    const preferenceKey = autoSpeechKey + ':' + userId;
     let automatic = preference(preferenceKey) === 'on';
     let selected = null, lastReply = null, currentUrl = null;
     let micActive = false, recording = false, frame = 0, speechPhase = '';
     let celebration = '', celebrationTimer;
+    let reaction = '', reactionTimer;
     const status = el('div', {class:'voice-status', role:'status'});
     status.hidden = true;
     const cloud = activityCloud();
@@ -52,7 +47,9 @@ function chatVoice(chatId, mascot, mascotMotion) {
         const state = recording ? 'listening'
             : speechPhase === 'speaking' ? 'speaking'
             : celebration ? 'done'
-            : speechPhase === 'loading' || work.size ? 'thinking' : 'idle';
+            : speechPhase === 'loading' || work.has('message') ? 'thinking'
+            : work.has('photo') ? 'photo' : work.has('pdf') ? 'file' : work.has('voice') ? 'voice'
+            : work.size ? 'thinking' : reaction || 'idle';
         if (state === mascot.state) return;
         if (state === 'idle' && keepDone && mascot.state === 'done') return;
         mascot.setState(state);
@@ -60,6 +57,7 @@ function chatVoice(chatId, mascot, mascotMotion) {
 
     function setWork(name, running) {
         if (running) {
+            clearTimeout(reactionTimer);reaction='';
             endCelebration(true);
             work.add(name);
         }
@@ -103,6 +101,12 @@ function chatVoice(chatId, mascot, mascotMotion) {
         pose();
     }
 
+    function react(state) {
+        if (state==='concern'||state==='error'||state==='confused') endCelebration(true);
+        clearTimeout(reactionTimer);reaction=state;pose();
+        reactionTimer=setTimeout(()=>{reaction='';pose();},2200);
+    }
+
     function celebrate(kind) {
         if (recording || speechPhase === 'speaking') return;
         clearTimeout(celebrationTimer);
@@ -124,6 +128,7 @@ function chatVoice(chatId, mascot, mascotMotion) {
         for (const [id, buttons] of controls) {
             const active = selected?.id === id;
             buttons.play.disabled = micActive || active;
+            buttons.play.hidden = active;
             buttons.stop.hidden = !active;
         }
     }
@@ -139,7 +144,7 @@ function chatVoice(chatId, mascot, mascotMotion) {
         setPhase('');
         announce();
         updateControls();
-        if (complete && !work.size && !micActive) mascot?.setState('done');
+        if (complete && !work.size && !micActive) react('done');
     }
 
     function listenForAudio() {
@@ -209,6 +214,7 @@ function chatVoice(chatId, mascot, mascotMotion) {
         } catch (error) {
             if (selected !== playback) return;
             stop();
+            react('error');
             announce(error.name === 'NotAllowedError'
                 ? 'Нажмите «Прослушать», чтобы включить звук.'
                 : 'Озвучка временно недоступна.');
@@ -239,6 +245,7 @@ function chatVoice(chatId, mascot, mascotMotion) {
     on('error', () => {
         if (ownsTrack()) {
             stop();
+            react('error');
             announce('Не удалось воспроизвести ответ.');
         }
     });
@@ -260,7 +267,7 @@ function chatVoice(chatId, mascot, mascotMotion) {
 
     return {
         auto, status, cloud,
-        setWork, celebrate,
+        setWork, celebrate, react,
         setMic(active, capturing = false) {
             if (micActive === active && recording === capturing) return;
             if (active && !micActive) {
@@ -284,15 +291,16 @@ function chatVoice(chatId, mascot, mascotMotion) {
             if (automatic && health?.speech_enabled) play(id, true);
         },
         buttons(id) {
-            const playButton = iconButton('play', 'Прослушать', () => { endCelebration(true); play(id); }, 'speech-button', true);
-            const stopButton = iconButton('stop', 'Стоп', () => { endCelebration(true); stop(); }, 'speech-button', true);
+            const playButton = iconButton('play', 'Прослушать', () => { endCelebration(true); play(id); }, 'speech-button');
+            const stopButton = iconButton('stop', 'Стоп', () => { endCelebration(true); stop(); }, 'speech-button');
             stopButton.hidden = true;
             controls.set(id, {play:playButton, stop:stopButton});
             updateControls();
-            return el('div', {class:'speech-tools'}, playButton, stopButton, el('small', {}, 'Голос ИИ'));
+            return el('div', {class:'speech-tools'}, playButton, stopButton);
         },
         dispose() {
             lifetime.abort();
+            clearTimeout(reactionTimer);reaction='';
             endCelebration(true);
             stop();
             controls.clear();

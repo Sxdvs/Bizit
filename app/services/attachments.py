@@ -10,6 +10,7 @@ import httpx
 from PIL import Image, ImageOps
 
 from app import config
+from app.services import ai_http
 from app.compat import TimeoutError, timeout
 from app.services import chat_files
 from app.services.llm import LLMError
@@ -110,15 +111,16 @@ class VoiceError(LLMError):
 
 
 async def transcribe(data, mime, *, model=None):
-    audio = base64.b64encode(data).decode('ascii')
-    payload = {'model': model or config.POLZA_STT_MODEL, 'language': 'ru', 'response_format': 'json',
-               'file': f'data:{AUDIO_TYPES[mime]};base64,{audio}'}
+    canonical = AUDIO_TYPES[mime]
+    suffix = {'audio/webm':'webm', 'audio/mp4':'m4a', 'audio/ogg':'ogg', 'audio/wav':'wav',
+              'audio/mpeg':'mp3', 'audio/flac':'flac'}[canonical]
+    payload = {'model': model or config.POLZA_STT_MODEL, 'language': 'ru', 'response_format': 'json'}
     try:
-        async with timeout(50), httpx.AsyncClient(timeout=45) as client:
+        async with timeout(50), ai_http.client() as client:
             response = await client.post(
                 config.POLZA_BASE_URL + '/audio/transcriptions',
                 headers={'Authorization': 'Bearer ' + config.POLZA_API_KEY},
-                json=payload,
+                data=payload, files={'file': ('recording.' + suffix, data, canonical)}, timeout=45,
             )
             response.raise_for_status()
     except httpx.HTTPStatusError as error:
@@ -130,7 +132,7 @@ async def transcribe(data, mime, *, model=None):
             raise VoiceError('Сервис распознавания временно недоступен.', 503, True) from None
         if status in RETRY_STATUSES:
             raise VoiceError('Сервис расшифровки временно недоступен.', 503, True) from None
-        if status in {413, 415, 422}:
+        if status in {400, 413, 415, 422}:
             raise VoiceError('Формат записи не принят. Попробуйте WAV или MP3.', 422) from None
         raise VoiceError('Сервис отклонил запись. Можно попробовать WAV или MP3.', 502) from None
     except (httpx.RequestError, TimeoutError):
@@ -145,7 +147,10 @@ async def transcribe(data, mime, *, model=None):
         raise VoiceError('Сервис расшифровки вернул неполный ответ.', 502, True) from None
     if not text.strip():
         raise VoiceError('Речь не распознана. Запишите короткую фразу чуть ближе к микрофону.', 422)
-    return {'text': text.strip()}
+    text = text.strip()
+    if len(text) > 12000:
+        return {'text': text, 'note': 'Запись длиннее одного сообщения. Разделите текст перед отправкой.'}
+    return {'text': text}
 
 
 async def recognize_photo(mime, image, *, model):
@@ -164,10 +169,10 @@ async def recognize_photo(mime, image, *, model):
     if config.POLZA_PROVIDER_ORDER:
         body['provider'] = {'order': config.POLZA_PROVIDER_ORDER, 'allow_fallbacks': False}
     try:
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with ai_http.client() as client:
             response = await client.post(
                 config.POLZA_BASE_URL + '/chat/completions',
-                json=body,
+                json=body, timeout=60,
                 headers={'Authorization': 'Bearer ' + config.POLZA_API_KEY},
             )
             if response.status_code in RETRY_STATUSES:

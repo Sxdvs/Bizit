@@ -1,3 +1,4 @@
+from functools import lru_cache
 import unicodedata
 
 FORMULA_VERSION = 'bizit-2'
@@ -9,13 +10,14 @@ WEIGHTS = {
 }
 
 
+@lru_cache(maxsize=4096)
 def tag(value):
     value = unicodedata.normalize('NFKC', value).casefold().replace('ё', 'е')
     return ' '.join('1c' if part == '1с' else part for part in value.split())
 
 
 def tags(values):
-    return {tag(value) for value in values if tag(value)}
+    return {normalized for value in values if (normalized := tag(value))}
 
 
 def threshold(value, limit):
@@ -24,16 +26,12 @@ def threshold(value, limit):
     return 'pass' if value <= limit else 'fail'
 
 
-def assess(passport, provider, priority):
+def eligibility(passport, provider, required):
     competencies = {tag(item['name']): item.get('level') for item in provider.get('competencies', [])}
     skills = tags(provider.get('skills', [])) | {
         name for name, level in competencies.items() if level != 0
     }
     skills -= {name for name, level in competencies.items() if level == 0}
-    integrations = tags(value for item in provider.get('offerings', []) for value in item.get('integrations', []))
-    controls = tags(provider.get('declared_controls', []))
-    tracks = {'functional':skills, 'integration':integrations, 'security':controls, 'operational':controls}
-    required = tags(passport.get('skills', []))
     start = provider.get('available_days')
     duration = provider.get('delivery_days')
     finish = start + duration if start is not None and duration is not None else None
@@ -52,7 +50,12 @@ def assess(passport, provider, priority):
     )
 
     optional = []
-    for number, requirement in enumerate(passport.get('requirements', []), start=1):
+    requirements = passport.get('requirements', [])
+    if requirements:
+        integrations = tags(value for item in provider.get('offerings', []) for value in item.get('integrations', []))
+        controls = tags(provider.get('declared_controls', []))
+        tracks = {'functional':skills, 'integration':integrations, 'security':controls, 'operational':controls}
+    for number, requirement in enumerate(requirements, start=1):
         key = tag(requirement.get('capability') or '')
         level = requirement.get('minimum_level')
         category = requirement['category']
@@ -69,6 +72,16 @@ def assess(passport, provider, priority):
             filters[f"Требование {number}: {requirement['title']}"] = verdict
         else:
             optional.append(verdict)
+
+    return filters, optional, skills, finish, deadline
+
+
+def assess(passport, provider, priority, *, prepared=None, required=None):
+    if required is None:
+        required = tags(passport.get('skills', []))
+    filters, optional, skills, finish, deadline = prepared or eligibility(passport, provider, required)
+    start, duration = provider.get('available_days'), provider.get('delivery_days')
+    price, budget = provider.get('price_min_rub'), passport.get('budget_rub')
 
     industry = passport.get('industry')
     industries = tags(provider.get('industries', []))
@@ -111,8 +124,19 @@ def assess(passport, provider, priority):
     }
 
 
-def evaluate(passport, providers, priority='balanced'):
-    candidates = [assess(passport, provider, priority) for provider in providers]
+def evaluate(passport, providers, priority='balanced', *, enrich=None, summarize_excluded=False):
+    required = tags(passport.get('skills', []))
+    prepared = [(provider, eligibility(passport, provider, required)) for provider in providers]
+    if enrich:
+        enrich([provider for provider, checks in prepared if 'fail' not in checks[0].values()])
+    candidates = []
+    for provider, checks in prepared:
+        filters = checks[0]
+        if summarize_excluded and 'fail' in filters.values():
+            candidates.append({'id': provider['id'], 'filters': filters,
+                               'failed': [key for key, status in filters.items() if status == 'fail']})
+        else:
+            candidates.append(assess(passport, provider, priority, prepared=checks, required=required))
     eligible = sorted((item for item in candidates if not item['failed']),
                       key=lambda item:(bool(item['unknown']),-item['score'],-item['score_max'],item['id']))
     return {

@@ -16,7 +16,7 @@ from app.services import llm
     ('diagnostic','passport',{'requirements':[{'title':'Доступ','category':'security','verified':True}]},False),
     ('diagnostic','passport',{'requirements':[{'title':'  ','category':'operational'}]},False),
     ('diagnostic','passport',{'decision_process':'Решение принимает руководитель отдела'},True),
-    ('diagnostic','passport',{'route':'non_ai','hypotheses':['Подходит пакетный импорт']},False),
+    ('diagnostic','passport',{'route':'non_ai','hypotheses':['Подходит пакетный импорт']},True),
     ('scoring','provider',{'kind':'talent','free_poc':True,'price_min_rub':0},True),
     ('scoring','provider',{'available_days':0,'delivery_days':14},True),
     ('scoring','provider',{'delivery_days':0},False),

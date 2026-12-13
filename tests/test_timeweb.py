@@ -1,7 +1,6 @@
 import asyncio
 from datetime import timedelta
 import importlib
-import json
 
 import httpx
 import pytest
@@ -12,7 +11,7 @@ from app.main import initialize_data, speech_prefetches
 from app.services import llm, tts
 
 
-def test_timeweb_wsgi_preserves_login_chat_and_auto_speech(monkeypatch,tmp_path):
+def test_timeweb_wsgi_preserves_login_chat_and_auto_speech(monkeypatch):
     pytest.importorskip('a2wsgi')
     monkeypatch.setattr(config, 'TIMEWEB_WSGI', True)
     monkeypatch.setattr(config, 'APP_ENV', 'production')
@@ -33,9 +32,6 @@ def test_timeweb_wsgi_preserves_login_chat_and_auto_speech(monkeypatch,tmp_path)
 
     monkeypatch.setattr(llm, 'respond', respond)
     monkeypatch.setattr(tts, 'synthesize', synthesize)
-    manifest = tmp_path/'legal.json'
-    manifest.write_text(json.dumps([{'kind':k,'version':'test-wsgi','effective_at':'2026-01-02T00:00:00','text':'Synthetic WSGI test only'} for k in ('terms','privacy')]))
-    monkeypatch.setattr(config,'LEGAL_DOCUMENTS_FILE',str(manifest))
     initialize_data()
     wsgi = importlib.import_module('app.timeweb')
     transport = httpx.WSGITransport(app=wsgi.application, script_name='/index.wsgi')
@@ -46,7 +42,7 @@ def test_timeweb_wsgi_preserves_login_chat_and_auto_speech(monkeypatch,tmp_path)
         assert client.get('/').status_code == 200
         assert client.get('/static/app.js').status_code == 200
         response = client.post('/api/auth/register', headers=header, json={
-            'email': 'timeweb-hosting@example.test', 'name': 'Проверка WSGI', 'password': 'synthetic-password', 'versions': {d['kind']:d['version'] for d in client.get('/api/documents').json()['documents']}})
+            'email': 'timeweb-hosting@example.test', 'name': 'Проверка WSGI', 'password': 'synthetic-password', 'password_confirmation':'synthetic-password'})
         assert response.status_code == 201
         assert 'Secure' in response.headers['Set-Cookie']
         assert client.put('/api/me/role', headers=header, json={'role':'customer'}).status_code == 200
@@ -89,3 +85,36 @@ def test_cron_poll_resumes_from_saved_telegram_offset():
 
     asyncio.run(poll())
     assert delivered == [410]
+
+
+def test_timeweb_lazily_reuses_pool_for_requests(monkeypatch):
+    from app.services import ai_http
+
+    monkeypatch.setattr(config, 'TIMEWEB_WSGI', True)
+    monkeypatch.setattr(config, 'APP_ENV', 'production')
+    monkeypatch.setattr(config, 'OAUTH_PUBLIC_ORIGIN', 'https://bizit.example.test')
+    wsgi = importlib.import_module('app.timeweb')
+    pools = []
+    original = ai_http.new_client
+
+    def pool():
+        client = original()
+        pools.append(client)
+        return client
+
+    monkeypatch.setattr(ai_http, 'new_client', pool)
+    requests = wsgi.TimewebRequests()
+    async def run():
+        for _ in range(2):
+            scope = {'type':'http','path':'/api/health'}
+            # Exercise the WSGI scope adapter separately from the already-tested HTTP bridge.
+            await requests(scope, None, None)
+            assert scope['state']['ai_http'] is pools[0]
+        assert len(pools) == 1
+        await pools[0].aclose()
+
+    async def bare_app(scope, receive, send):
+        assert scope['state']['ai_http'] is pools[0]
+
+    monkeypatch.setattr(wsgi, 'app', bare_app)
+    asyncio.run(run())

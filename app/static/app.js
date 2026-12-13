@@ -1,139 +1,78 @@
-'use strict';
-const root=document.querySelector('#root');let me=null,chats=[],deals=[],active=null,view='chat',authMode='login',poll=null,health=null;
-const el=(tag,attrs={},...children)=>{const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(k==='class')n.className=v;else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else n.setAttribute(k,v)}for(const c of children.flat())if(c!=null)n.append(c instanceof Node?c:document.createTextNode(String(c)));return n};
-const btn=(label,fn,cls='')=>el('button',{class:cls,type:'button',onclick:fn},label);const txt=(t)=>el('p',{},t);const brand=()=>el('div',{class:'brand'},'BizIT');
-async function api(path,method='GET',data,key){let r=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json','X-BizIT-Request':'1',...(key ? {'Idempotency-Key':key} : {})},body:data===undefined?undefined:JSON.stringify(data)});if(r.status===204)return;let j=await r.json();if(!r.ok){const e=Error((typeof j.detail==='string'?j.detail:j.detail?.message || JSON.stringify(j.detail))+(r.headers.get('X-Request-ID')?' · ID: '+r.headers.get('X-Request-ID'):''));e.status=r.status;e.documentsChanged=r.headers.get('X-BizIT-Documents-Changed')==='1';if(r.headers.has('X-BizIT-Next-Step')){me=await api('/me');if(me.next_step!=='cabinet'){history.replaceState(null,'','/'+location.hash);gate();}}throw e}return j}
-function showError(e){const n=document.querySelector('#error');if(n)n.textContent=e.message;else alert(e.message)}
-function wrap(fn){return async()=>{try{await fn()}catch(e){showError(e)}}}
-const themeKey = 'bizit-theme';
-const systemTheme = matchMedia('(prefers-color-scheme: dark)');
-function applyTheme() {
-    document.documentElement.dataset.theme = preference(themeKey) || (systemTheme.matches ? 'dark' : 'light');
-}
-applyTheme();
-systemTheme.addEventListener('change', applyTheme);
+import {requestId as makeRequestId} from './request-id.js?v=40';
+import {makeBrand, stageMascot, landMascot, cancelFlight} from './mascot/brand.js?v=36';
+import {BizAI} from './mascot/bizai.js?v=36';
+import {makeMascotInteractive} from './mascot/interactions.js?v=36';
+import {companyPanel} from './company-profile.js?v=40';
+import { api } from './api.js';
+import { renderRecovery } from './auth-recovery.js?v=37';
+import { passwordField, passwordsMatch } from './auth-fields.js?v=37';
+import { evidenceFileData } from './file-data.js';
+import { buildDemoChats, demoChatMessages, sendDemoMessage } from './demo-chats.js?v=53';
+import { PROVIDER_FIELDS, attachFormSubmit, completenessCard, draftSources, editDetails,
+    labels, readable, recordFields } from './forms.js?v=40';
+import { sandboxButton } from './sandbox-link.js?v=29';
+import { brand, btn, el, icon, iconButton, panel, reportHeading, showError, themeButton, txt, wrap, preference } from './ui.js?v=40';
 
-const iconPaths = {
-    file:'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5 M9 13h6 M9 17h6',
-    audio:'M4 10v4m4-7v10m4-13v16m4-13v10m4-7v4',
-    mic:'M9 10V6a3 3 0 1 1 6 0v4a3 3 0 1 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1 M12 18v4 M9 22h6',
-    photo:'M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
-    profile:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
-    send:'M12 19V5 M5 12l7-7 7 7',
-    plus:'M12 5v14 M5 12h14',
-    menu:'M4 6h16 M4 12h16 M4 18h16',
-    close:'M6 6l12 12 M18 6 6 18',
-    arrow:'M4 12h15 M13 6l6 6-6 6',
-    play:'M8 5l12 7-12 7z',
-    stop:'M6 6h12v12H6z',
-};
-const svgNS = 'http://www.w3.org/2000/svg';
-function icon(name) {
-    const svg = document.createElementNS(svgNS, 'svg');
-    for (const [key, value] of Object.entries({
-        viewBox:'0 0 24 24', fill:'none', stroke:'currentColor', 'stroke-width':'1.7',
-        'stroke-linecap':'round', 'stroke-linejoin':'round', 'aria-hidden':'true', focusable:'false',
-    })) svg.setAttribute(key, value);
-    function path(d, cls) {
-        const node = document.createElementNS(svgNS, 'path');
-        node.setAttribute('d', d);
-        if (cls) node.setAttribute('class', cls);
-        svg.append(node);
-    }
-    if (name === 'trash') {
-        path('M7 9l1 11h8l1-11 M10 11v6 M14 11v6', 'trash-bin');
-        path('M4 7h16 M9 7V4h6v3', 'trash-lid');
-    } else if (name === 'sound') {
-        path('M3.5 9.25h3.8l4.8-4.1a.65.65 0 0 1 1.08.5v12.7a.65.65 0 0 1-1.08.5l-4.8-4.1H3.5a1 1 0 0 1-1-1v-3.5a1 1 0 0 1 1-1Z');
-        path('M16.15 9.45a3.7 3.7 0 0 1 0 5.1M19 6.7a7.55 7.55 0 0 1 0 10.6', 'sound-wave');
-        path('M4 20 20 4', 'sound-slash-cut');
-        path('M4 20 20 4', 'sound-slash');
-    } else if (name === 'theme') {
-        path('M12 2.7v2.05m0 14.5v2.05M2.7 12h2.05m14.5 0h2.05M6.15 6.15l1.5 1.5m8.7 8.7 1.5 1.5m0-11.7-1.5 1.5m-8.7 8.7-1.5 1.5', 'day-rays');
-        path('M17.15 12a5.15 5.15 0 1 1-10.3 0 5.15 5.15 0 0 1 10.3 0Z');
-        path('M12 6.85a5.15 5.15 0 0 1 0 10.3Z', 'theme-dial');
-        path('M19.2 3.9v3.2m-1.6-1.6h3.2', 'night-star');
-    } else path(iconPaths[name]);
-    return svg;
-}
-
-function iconButton(name, label, action, cls, withText = false) {
-    const button = btn('', action, 'icon-button '+cls);
-    button.setAttribute('aria-label', label);
-    button.title = label;
-    button.replaceChildren(icon(name), ...(withText ? [el('span', {}, label)] : []));
-    return button;
-}
-
-function activityGlyph(kind, paths) {
-    const svg = document.createElementNS(svgNS,'svg');
-    svg.setAttribute('viewBox','0 0 24 24');
-    svg.setAttribute('data-glyph',kind);
-    for (const [name, shape] of paths) {
-        const path = document.createElementNS(svgNS,'path');
-        path.setAttribute('class',name);
-        path.setAttribute('d',shape);
-        svg.append(path);
-    }
-    return svg;
-}
-
-function activityCloud() {
-    const mic = icon('mic');
-    mic.setAttribute('data-glyph','speech');
-    const bulb = activityGlyph('answer',[
-        ['bulb-glass','M8 16c0-2-3-3.1-3-7a7 7 0 1 1 14 0c0 3.9-3 5-3 7l-.5 2h-7z'],
-        ['bulb-filament','M9 10l3 2 3-2m-3 2v5m-2 4h4'],
-    ]);
-    const camera = activityGlyph('photo',[
-        ['camera-body','M3 7.5h4.2l2-3h5.6l2 3H21v12H3z'],
-        ['camera-shutter','M16 13.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0z'],
-        ['camera-flash','M17.5 10h1'],
-    ]);
-    const pdf = activityGlyph('pdf',[
-        ['paper','M5 3.5h8l5 5V21H5z M13 4v5h5'],
-        ['paper-ink','M8 13h7m-7 3.5h5'],
-        ['paper-open','M5 7h3v11l10 3V10'],
-    ]);
-    const sparks = el('span',{class:'activity-sparks'},Array.from({length:6},() => el('i')));
-    return el('span',{class:'activity-cloud',role:'status','aria-hidden':'true'},
-        el('span',{class:'activity-label'}),
-        el('span',{class:'activity-art','aria-hidden':'true'},bulb,mic,camera,pdf,
-            el('span',{class:'activity-wheel'}),sparks));
-}
-
-function reportHeading(kind, title, note, level = 'h2') {
-    return el('header',{class:'report-heading'},
-        el('div',{},el(level,{},title),note ? el('p',{class:'report-meta'},note) : null),
-        el('report-emblem',{kind}));
-}
-
-function themeButton() {
-    const control = iconButton('theme', 'Сменить тему', () => {
-        const documentRoot = document.documentElement;
-        const theme = documentRoot.dataset.theme === 'dark' ? 'light' : 'dark';
-        preference(themeKey, theme);
-        documentRoot.classList.add('theme-switching');
-        documentRoot.dataset.theme = theme;
-        sync();
-        requestAnimationFrame(() => requestAnimationFrame(() => documentRoot.classList.remove('theme-switching')));
-    }, 'theme-button');
-    function sync() {
-        const dark = document.documentElement.dataset.theme === 'dark';
-        control.dataset.appearance = dark ? 'dark' : 'light';
-        const label = dark ? 'Включить светлую тему' : 'Включить тёмную тему';
-        control.setAttribute('aria-label', label);
-        control.title = label;
-    }
-    sync();
-    return control;
-}
-
+const root=document.querySelector('#root');let me=null,chats=[],deals=[],active=null,view='chat',authMode='login',health=null;
 let disposeComposer = () => {};
+let disposeGate = () => {};
+let stopWatchingDeal = () => {};
+let entranceOrigin = null;
+function enterMascot(target) {
+    const origin=entranceOrigin; entranceOrigin=null;
+    if(origin) landMascot(origin,target);
+}
 let renderVersion = 0;
 let creatingChat = false;
 let refreshVersion = 0;
 const chatDrafts = new Map();
+let resetToken = null;
+let authNotice = null;
+let unreadNotices = 0;
+let badgeUpdate = () => {};
+
+async function refreshNoticeBadge() {
+    if (!me || me.role === 'unselected' || document.hidden) return;
+    const userId = me.id;
+    try {
+        const result = await api('/me/notifications?count_only=true');
+        if (me?.id === userId) {
+            unreadNotices = result.unread;
+            badgeUpdate();
+        }
+    } catch { /* Retry on the next refresh. */ }
+}
+
+setInterval(refreshNoticeBadge, 30_000);
+document.addEventListener('visibilitychange', refreshNoticeBadge);
+
+async function checkBrowserAccount() {
+    const displayed = me;
+    if (!displayed) return false;
+    const signedIn = await api('/me');
+    if (me !== displayed) return false;
+    if (signedIn.id === displayed.id && signedIn.role === displayed.role) return true;
+    me = signedIn;
+    active = null;
+    chatDrafts.clear();
+    await start();
+    showError(new Error('В этой вкладке сменился аккаунт. Для двух ролей используйте отдельные окна входа.'));
+    return false;
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && me) void checkBrowserAccount().catch(() => {});
+});
+
+function demoSignInLinks() {
+    if (!health?.local_demo || !['127.0.0.1','localhost'].includes(location.hostname)) return null;
+    return el('div', {class:'row'},
+        ...[['127.0.0.1','Окно заказчика'],['localhost','Окно исполнителя']].map(([host,label]) => {
+            const url = new URL('/', location.href);
+            url.hostname = host;
+            return el('a', {href:url.href, target:'_blank', rel:'noopener'}, label);
+        }));
+}
 
 function showTelegramPairing() {
     const ticket = new URLSearchParams(location.hash.slice(1)).get('telegram');
@@ -173,115 +112,94 @@ async function telegramProfile() {
         })) : null);
 }
 
-const documentsLink = () => el('a',{href:'/documents',target:'_blank',rel:'noopener'},'Документы');
-function docLink(d) { return el('a',{href:d.url,target:'_blank',rel:'noopener'},d.title+' · редакция '+d.version); }
-function checks(docs) {
-    const versions = {};
-    const fields = docs.map(d => {
-        const check = el('input',{type:'checkbox',required:''});
-        check.addEventListener('change',()=>{if(check.checked) versions[d.kind]=d.version;else delete versions[d.kind]});
-        return el('div',{class:'legal-check'},el('label',{},check,d.kind==='terms'?'Принимаю пользовательское соглашение':'Даю согласие на обработку персональных данных'),docLink(d));
-    });
-    return {versions,fields};
-}
-async function documentPage() {
-    const card = el('article',{class:'auth legal-page'},brand(),el('h1',{},'Документы BizIT'),el('a',{href:'/'},'Вернуться в BizIT'));
-    root.replaceChildren(el('div',{class:'gate'},el('div',{class:'gate-theme'},themeButton()),card));
-    const parts=location.pathname.split('/').filter(Boolean);
-    try {
-        if(parts.length===3) {
-            const d=await api('/documents/'+encodeURIComponent(parts[1])+'/'+encodeURIComponent(parts[2]));
-            card.append(el('h2',{},d.title),txt('Редакция '+d.version+' · действует с '+new Date(d.effective_at).toLocaleString('ru-RU')),el('div',{class:'legal-text'},d.text),el('a',{href:'/documents'},'Все документы'));
-        } else {
-            const state=await api('/documents');
-            if(!state.available)card.append(txt('Документы ещё не опубликованы.'));
-            for(const d of state.documents)card.append(docLink(d),txt('Действует с '+new Date(d.effective_at).toLocaleString('ru-RU')));
-        }
-        if(me) {
-            const state=await api('/me/documents');
-            card.append(el('h2',{},'Мои подтверждения'));
-            for(const d of state.accepted)card.append(docLink(d),txt('Подтверждено '+new Date(d.accepted_at).toLocaleString('ru-RU')));
-            if(!state.accepted.length)card.append(txt('Подтверждений пока нет.'));
-        }
-    } catch(e) {card.append(txt(e.message))}
-}
-async function consentGate(card,error) {
-    card.append(el('h1',{},'Подтвердите документы BizIT'),documentsLink(),error,btn('Выйти',wrap(logout)));
-    const state=await api('/me/documents');
-    if(!state.available){card.append(txt('Документы ещё не опубликованы. Рабочий кабинет недоступен.'));return;}
-    const {versions,fields}=checks(state.required);
-    const form=el('form',{class:'auth'},...fields,el('button',{type:'submit',class:'primary'},'Подтвердить'));
-    form.addEventListener('submit',async e=>{
-        e.preventDefault(); const submit=form.querySelector('button');submit.disabled=true;
-        try{me=await api('/me/documents','POST',{versions});await start()}
-        catch(err){if(err.documentsChanged){gate();const n=document.querySelector('#error');if(n)n.textContent=err.message}else error.textContent=err.message;submit.disabled=false;}
-    });
-    card.insertBefore(form,error);
-}
 function gate() {
     renderVersion++;
+    stopWatchingDeal();
     disposeComposer();
-    clearInterval(poll);
     const error = el('div', {id:'error', class:'error', role:'alert'});
-    const card = el('div', {class:'auth gate-form'});
-    const mascotSlot = el('div', {class:'gate-mascot', 'aria-hidden':'true'});
-    const hero = el('section', {class:'gate-hero'}, brand(),
-        el('h2', {}, 'От бизнес-задачи к IT-решению'),
-        txt('Опишите задачу в чате с БИЗИ и подберите исполнителя.'), mascotSlot);
-    root.replaceChildren(el('div', {class:'gate branded-gate'}, el('div', {class:'gate-theme'}, themeButton()),
-        el('div', {class:'gate-layout'}, hero, card)));
-    const gateMascot = window.BizAI ? new BizAI(mascotSlot) : null;
-    if (gateMascot) {
-        gateMascot.setTheme('dark');
-        mascotSlot.append(el('small', {}, 'БИЗИ'));
+    cancelFlight();
+    entranceOrigin = null;
+    disposeGate();
+    const entrance = makeBrand({interactive:true});
+    disposeGate = entrance.dispose;
+    const card = el('div', {class:'auth'}, entrance.node);
+    badgeUpdate = () => {};
+    unreadNotices = 0;
+    root.replaceChildren(el('div', {class:'gate'}, el('div', {class:'gate-theme'}, themeButton()), card));
+    if (resetToken || authMode === 'forgot') {
+        card.classList.add('auth-credentials');
+        renderRecovery(card, error, {
+            token: resetToken, enabled: health?.password_reset,
+            back: async () => {
+                resetToken = null;
+                authMode = 'login';
+                await start();
+            },
+            completed: () => {
+                resetToken = null;
+                me = null;
+                active = null;
+                chatDrafts.clear();
+                authMode = 'login';
+                authNotice = 'Пароль изменён. Войдите с новым паролем.';
+                gate();
+            },
+        });
+        return;
     }
-    disposeComposer = () => gateMascot?.destroy();
-    if (me?.next_step === 'documents') { consentGate(card,error).catch(showError); return; }
-    if (me?.next_step === 'role') {
-        const choices = el('div', {class:'auth'});
+    if (me?.role === 'unselected') {
+        const choices = el('div', {class:'role-choices'});
         for (const [role, label] of [['customer','Я заказчик'],['provider','Я исполнитель']]) {
-            choices.append(btn(label, async () => {
+            const choice = btn(label, async () => {
                 const controls = choices.querySelectorAll('button');
                 controls.forEach(button => button.disabled = true);
+                entranceOrigin = entrance.prepare();
                 try {
                     me = await api('/me/role', 'PUT', {role});
-                    await start();
+                    await newChat();
                 } catch (err) {
+                    entranceOrigin = null;
+                    entrance.recover();
                     showError(err);
                 } finally {
                     controls.forEach(button => button.disabled = false);
                 }
-            }, 'role'));
+            }, 'role');
+            choice.append(el('small',{},role==='customer'?'Найти IT-решение для своего бизнеса':'Получать задачи и предложения от бизнеса'));
+            choices.append(choice);
         }
-        card.append(el('h1', {}, 'Как вы хотите использовать BizIT?'), choices, documentsLink(), error, btn('Выйти', wrap(logout)));
+        card.append(el('h1', {}, 'Как вы хотите использовать BizIT?'), choices, error, btn('Выйти', wrap(logout)));
         return;
     }
+    card.classList.add('auth-credentials');
+    const oauthCode = new URLSearchParams(location.hash.slice(1)).get('oauth');
+    if (oauthCode === 'agreement_required') authMode = 'register';
     const registering = authMode === 'register';
+    const agreement = registering ? health?.user_agreement : null;
+    const accept = agreement ? el('input', {type:'checkbox', required:''}) : null;
+    const agreementField = agreement ? el('label', {class:'checkfield'}, accept,
+        el('span', {}, 'Принимаю ', el('a', {href:agreement.url, target:'_blank', rel:'noopener noreferrer'}, 'пользовательское соглашение'))) : null;
+    function acceptedVersion() {
+        return accept?.checked ? {agreement_version:agreement.version} : {};
+    }
     const name = el('input', {required:'', autocomplete:'name', maxlength:'100'});
     const email = el('input', {type:'email', required:'', autocomplete:'username', maxlength:'254'});
     const password = el('input', {type:'password', required:'', maxlength:'128',
         autocomplete:registering ? 'new-password' : 'current-password', ...(registering ? {minlength:'12'} : {})});
+    const confirmation = registering ? el('input', {type:'password', required:'', minlength:'12', maxlength:'128', autocomplete:'new-password'}) : null;
     const label = (title, input) => el('label', {class:'field'}, title, input);
     const action = registering ? 'Зарегистрироваться' : 'Войти';
     const submit = el('button', {class:'primary', type:'submit'}, action);
     const toggle = btn(registering ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться', () => {
         authMode = registering ? 'login' : 'register';
         gate();
-    });
-    const legalFields=el('div',{class:'legal-fields'});
-    let registrationChecks={versions:{}}, registrationAvailable=false;
-    const loadRegistrationDocuments=async()=>{
-        const state=await api('/documents');
-        registrationChecks=checks(state.documents);
-        legalFields.replaceChildren(...registrationChecks.fields);
-        registrationAvailable=state.available;submit.disabled=!registrationAvailable;
-        if(!state.available)error.textContent='Документы ещё не опубликованы.';
-    };
-    if(registering){submit.disabled=true;loadRegistrationDocuments().catch(showError);}
+    }, 'auth-link');
     const form = el('form', {class:'auth'},
         registering ? label('Ваше имя', name) : null,
-        label('Электронная почта', email), label(registering ? 'Пароль от 12 символов' : 'Пароль', password),
-        registering ? legalFields : null, submit, error);
+        label('Электронная почта', email), passwordField(registering ? 'Пароль (от 12 символов)' : 'Пароль', password),
+        confirmation ? passwordField('Повторите пароль', confirmation) : null,
+        agreementField, error, submit);
+    if (confirmation) passwordsMatch(password, confirmation);
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (submit.disabled) return;
@@ -290,26 +208,36 @@ function gate() {
         error.textContent = '';
         try {
             me = await api('/auth/'+authMode, 'POST', {
-                email:email.value, password:password.value, ...(registering ? {name:name.value,versions:registrationChecks.versions} : {})
+                email:email.value, password:password.value, ...(registering ? {name:name.value, password_confirmation:confirmation.value, ...acceptedVersion()} : {})
             });
+            if(me?.role && me.role !== 'unselected') entranceOrigin = entrance.prepare();
             await start();
         } catch (err) {
+            entranceOrigin = null;
+            entrance.recover();
             showError(err);
-            if(registering && err.documentsChanged){registrationAvailable=false;await loadRegistrationDocuments().catch(showError);}
         } finally {
-            toggle.disabled = false;
-            submit.disabled=registering&&!registrationAvailable;
+            submit.disabled = toggle.disabled = false;
             submit.textContent = action;
         }
     });
-    card.append(el('h1', {}, registering ? 'Создайте аккаунт' : 'Войдите в BizIT'), form, toggle, documentsLink());
+    card.append(el('h1', {}, registering ? 'Создайте аккаунт' : 'Войдите в BizIT'), form, toggle);
+    if (!registering) card.append(btn('Забыли пароль?', () => {
+        authMode = 'forgot';
+        gate();
+    }, 'auth-link'));
+    if (authNotice) {
+        card.append(el('p', {role:'status'}, authNotice));
+        authNotice = null;
+    }
     const labels = {yandex:'Войти через Яндекс ID', vk:'Войти через VK ID'};
     for (const provider of health?.oauth_providers || []) {
         if (!Object.hasOwn(labels, provider)) continue;
         const social = btn(labels[provider], wrap(async () => {
+            if (accept && !accept.reportValidity()) return;
             social.disabled = true;
             try {
-                const {url} = await api('/auth/oauth/'+provider+'/start', 'POST');
+                const {url} = await api('/auth/oauth/'+provider+'/start', 'POST', accept ? acceptedVersion() : undefined);
                 location.assign(url);
             } finally {
                 social.disabled = false;
@@ -317,36 +245,41 @@ function gate() {
         }));
         card.append(social);
     }
-    const oauthCode = new URLSearchParams(location.hash.slice(1)).get('oauth');
     const oauthErrors = {
         expired:'Сеанс входа истёк. Попробуйте ещё раз.',
         cancelled:'Вход отменён.',
         unavailable:'Войти через этот сервис не удалось. Попробуйте ещё раз.',
         email_exists:'Аккаунт с такой почтой уже есть. Войдите прежним способом.',
+        agreement_required:'Перед регистрацией через этот сервис примите пользовательское соглашение.',
     };
     if (oauthCode && Object.hasOwn(oauthErrors, oauthCode)) {
         error.textContent = oauthErrors[oauthCode];
         history.replaceState(null, '', location.pathname + location.search);
     }
-    if (health?.local_demo) card.append(txt('Демо-база: синтетические аккаунты, AI отключён.'));
+    if (health?.local_demo) {
+        card.append(el('div', {class:'demo-signin'}, txt('Учебный каталог · условные платежи'), demoSignInLinks()));
+    }
 }
 async function refresh() {
     const version = ++refreshVersion;
     const result = await Promise.all([api('/chats'), api('/deals')]);
     if (version === refreshVersion) [chats, deals] = result;
 }
-async function start(){if(!me||me.next_step!=='cabinet'){history.replaceState(null,'','/'+location.hash);gate();return}history.replaceState(null,'','/cabinet/'+me.role+location.hash);await refresh();active=null;view='chat';await render()}
-async function logout(){await api('/auth/logout','POST');me=null;active=null;chatDrafts.clear();history.replaceState(null,'','/');gate()}
-async function newChat() {
+async function start(){if(!me||me.role==='unselected'){gate();return}await refresh();active=chats[0]?.id||null;view='chat';await render();void refreshNoticeBadge()}
+async function logout(){if(!window.confirm('Вы действительно хотите выйти?')) return;await api('/auth/logout','POST');me=null;active=null;authMode='login';chatDrafts.clear();gate()}
+async function newChat(draft) {
     if (creatingChat) return;
     creatingChat = true;
     const previous = root.querySelector('.composer-dock');
     if (previous) previous.inert = true;
     try {
-        const chat = await api('/chats', 'POST');
+        const path = me.role === 'customer' ? '/chats?intake=true' : '/chats';
+        const chat = await api(path, 'POST');
+        refreshVersion++;
+        chats = [chat, ...chats.filter(item => item.id !== chat.id)];
         active = chat.id;
+        if(typeof draft==='string'&&draft)chatDrafts.set(chat.id,{text:draft});
         view = 'chat';
-        await refresh();
         await render();
     } finally {
         if (previous) previous.inert = false;
@@ -364,15 +297,30 @@ async function openChat(id) {
     await render();
 }
 
-function chatEmptyState(title, description, ...actions) {
-    const controls = actions.filter(Boolean);
-    return el('section', {class:'chat-empty'},
-        el('div', {class:'chat-empty-copy'}, el('h1',{},title), txt(description)),
-        controls.length ? el('div',{class:'chat-empty-actions'},...controls) : null);
-}
-
-function panel(title, ...content) {
-    return el('section', {class:'panel'}, el('b', {}, title), ...content);
+function watchAcceptedDeal(deal, origin, onClosed) {
+    if (renderVersion !== origin) return;
+    stopWatchingDeal();
+    let checking = false;
+    const activeWatch = () => renderVersion === origin && stopWatchingDeal === stop;
+    const timer = setInterval(async () => {
+        if (checking || document.hidden || !activeWatch()) return;
+        checking = true;
+        try {
+            const entries = await api('/deals');
+            if (!activeWatch()) return;
+            const currentDeal = entries.find(entry => entry.id === deal.id);
+            if (currentDeal?.chat_id) {
+                await refresh();
+                if (activeWatch()) await openChat(currentDeal.chat_id);
+            } else if (['declined','cancelled'].includes(currentDeal?.status)) {
+                stop();
+                await onClosed?.();
+            }
+        } catch { /* Retry while the user is still on the same screen. */ }
+        finally { checking = false; }
+    }, 3000);
+    function stop() { clearInterval(timer); }
+    stopWatchingDeal = stop;
 }
 
 function showDeleteChat(chat, onRemoved) {
@@ -404,11 +352,15 @@ function showDeleteChat(chat, onRemoved) {
     cancel.focus();
 }
 
-async function render({showProjectNext = false, showInspector = false} = {}) {
+async function render() {
     const version = ++renderVersion;
+    stopWatchingDeal();
+    cancelFlight();
+    if(entranceOrigin)stageMascot(entranceOrigin);
+    disposeGate();
+    disposeGate = () => {};
     disposeComposer();
     disposeComposer = () => {};
-    clearInterval(poll);
     const current = () => renderVersion === version;
     const chatId = active;
     if (view === 'profile') {
@@ -416,16 +368,19 @@ async function render({showProjectNext = false, showInspector = false} = {}) {
         if (!current()) return;
     }
     const history = el('nav', {class:'history', 'aria-label':'История чатов'});
-    const errorBanner = el('div', {id:'error', class:'error', role:'alert'});
     const threadTitle = el('b', {class:'thread-title'});
+    let demoThreads;
 
     function drawHistory() {
+        demoThreads = buildDemoChats(chats, me.role);
+        const entries = [...chats, ...demoThreads];
         const groups = [['Диалоги с ИИ', false], ['Проектные чаты', true]];
         const sections = groups.map(([label, shared]) => {
-            const rows = chats.filter(chat => (chat.kind === 'project') === shared).map(chat => {
+            const rows = entries.filter(chat => (chat.kind === 'project' || chat.kind === 'demo') === shared).map(chat => {
                 const isActive = chat.id === active && view === 'chat';
                 const open = btn(chat.title, wrap(() => openChat(chat.id)), 'chat-link');
                 if (isActive) open.setAttribute('aria-current', 'page');
+                if (chat.kind === 'demo') open.title = chat.title+' · Демо-чат';
                 const remove = shared ? null : iconButton('trash', 'Удалить чат: '+chat.title, () => {
                     showDeleteChat(chat, wrap(async () => {
                         refreshVersion++;
@@ -442,20 +397,57 @@ async function render({showProjectNext = false, showInspector = false} = {}) {
                 }, 'delete-chat');
                 return el('div', {class:'chat-row'+(isActive ? ' active' : '')}, open, remove);
             });
-            return el('div', {class:'chat-group'}, el('small', {}, label), ...rows);
+            return el('div', {class:'chat-group',role:'group','aria-label':label}, el('small', {}, label), ...rows);
         });
         history.replaceChildren(...sections);
-        threadTitle.textContent = chats.find(chat => chat.id === chatId)?.title || 'Диалоги';
+        threadTitle.textContent = entries.find(chat => chat.id === chatId)?.title || 'Главная';
         threadTitle.title = threadTitle.textContent;
     }
+    drawHistory();
 
-    const profileAction = wrap(async () => { view = 'profile'; await render(); });
+    const openProfile = async () => { view = 'profile'; await render(); };
+    const profileAction = wrap(openProfile);
+    const incomingOrders = () => btn('Входящие заказы', wrap(async () => {
+        await openProfile();
+        document.querySelector('#profile-invitations')?.scrollIntoView();
+    }));
     const close = iconButton('close', 'Закрыть список чатов', () => toggleDrawer(false), 'mobile drawer-close');
+    const accountButton = iconButton('profile','Мой профиль',profileAction,'account-link');
+    const badge = el('span',{class:'account-indicator',hidden:''});
+    accountButton.append(badge);
+    function syncAccountButton() {
+        if (!me) return;
+        const notice = unreadNotices || deals.filter(isIncomingDeal).length;
+        badge.hidden = !notice;
+        accountButton.title = 'Мой профиль · '+me.name+(notice ? ' · '+notice+' новых' : '');
+        accountButton.setAttribute('aria-label',accountButton.title);
+    }
+    badgeUpdate = syncAccountButton;
+    syncAccountButton();
+    const home = btn('',wrap(async()=>{ active=null; view='chat'; await render(); }),'home-brand');
+    home.setAttribute('aria-label','Главная'); home.title='Главная'; home.append(brand(),el('img',{class:'rail-brand',src:'/static/mascot/favicon.svg',alt:''}));
+    const collapse = iconButton('sidebar','Свернуть боковую панель',()=>setWidth(width===64?expanded:64),'sidebar-toggle');
+    const historyToggle = iconButton('menu','Развернуть историю чатов',()=>setWidth(expanded),'rail-history');
+    const grip=el('div',{class:'sidebar-grip',role:'separator','aria-label':'Ширина боковой панели', 'aria-orientation':'vertical',tabindex:'0','aria-valuemin':'64','aria-valuemax':'420'});
     const side = el('aside', {class:'side', id:'chat-drawer'},
-        el('div', {class:'side-heading'}, brand(), close),
-        iconButton('plus', 'Новый чат', wrap(newChat), 'new-chat', true),
-        history,
-        btn(me.name+' · Мой профиль'+(deals.some(isIncomingDeal)?' • новое согласование':''), profileAction, 'account-link'));
+        el('div', {class:'side-heading'}, home, collapse, close),
+        iconButton('plus', 'Новый чат', wrap(newChat), 'new-chat', true), historyToggle,history, accountButton,grip);
+    let expanded=Math.max(210,Math.min(420,Number(preference('bizit-sidebar-expanded'))||268));
+    let width=Number(preference('bizit-sidebar-width'))===64?64:expanded;
+    function setWidth(value,save=true){
+        width=value<150?64:Math.max(210,Math.min(420,Math.round(value)));
+        if(width!==64) expanded=width;
+        side.classList.toggle('rail',width===64);
+        side.parentElement?.style.setProperty('--sidebar-width',width+'px');
+        collapse.setAttribute('aria-label',width===64?'Развернуть боковую панель':'Свернуть боковую панель');
+        collapse.title=collapse.getAttribute('aria-label');collapse.setAttribute('aria-expanded',String(width!==64));
+        grip.setAttribute('aria-valuenow',String(width));
+        if(save){preference('bizit-sidebar-width',String(width));preference('bizit-sidebar-expanded',String(expanded));}
+    }
+    grip.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();grip.setPointerCapture(e.pointerId);});
+    grip.addEventListener('pointermove',e=>{if(grip.hasPointerCapture(e.pointerId))setWidth(e.clientX,false);});
+    grip.addEventListener('lostpointercapture',()=>setWidth(width));
+    grip.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();setWidth(e.key==='Home'?64:e.key==='End'?420:width===64&&e.key==='ArrowRight'?210:width+(e.key==='ArrowLeft'?-32:32));});
     const backdrop = btn('Закрыть список чатов', () => toggleDrawer(false), 'drawer-backdrop');
     backdrop.tabIndex = -1;
     backdrop.setAttribute('aria-hidden', 'true');
@@ -478,6 +470,7 @@ async function render({showProjectNext = false, showInspector = false} = {}) {
     const inner = el('div', {class:'inner'});
     main.append(inner);
     const inChat = view === 'chat';
+    const demoChat = inChat && demoThreads.find(chat => chat.id === chatId);
     const privateChat = inChat && chats.some(chat => chat.id === chatId && chat.kind !== 'project');
     const mascotHost = privateChat ? btn('Привет, BizAI', () => {}, 'mascot-host') : null;
     if (mascotHost) {
@@ -487,42 +480,62 @@ async function render({showProjectNext = false, showInspector = false} = {}) {
     }
     const title = el('div', {class:'top-label'},
         inChat ? threadTitle : el('b', {}, 'Мой профиль'),
-        privateChat && !health?.ai_configured ? el('small', {}, health?.local_demo ? 'Демо' : 'AI не подключён') : null);
+        demoChat ? el('small', {class:'demo-chat-label'}, 'Демо-чат') : null,
+        privateChat && !health?.ai_configured ? el('small', {}, 'AI не подключён') : null);
     const identity = el('div', {class:'assistant-identity'}, drawer, title);
     const theme = themeButton();
-    const profileButton = iconButton('profile', inChat ? 'Профиль' : 'Вернуться в чат', wrap(async () => {
-        view = view === 'profile' ? 'chat' : 'profile';
-        await render();
-    }), 'top-profile');
-    profileButton.setAttribute('aria-pressed', String(!inChat));
-    const topActions = el('div', {class:'top-actions'}, theme, profileButton);
+    const exit = iconButton('logout','Выйти',wrap(logout),'top-exit',true);
+    const topActions = el('div', {class:'top-actions'}, theme, exit);
     const top = el('header', {class:'top'}, identity, el('div', {class:'thread-illustration', 'aria-hidden':'true'}), topActions);
     const workArea = el('section', {class:privateChat ? 'work has-mascot' : 'work'}, top, main);
     root.replaceChildren(el('div', {class:'shell'}, side, backdrop, workArea));
-    drawHistory();
+    setWidth(width,false);
     showTelegramPairing();
-    inner.append(errorBanner);
-    if (!inChat) { await profile(inner); return; }
+    inner.append(el('div', {id:'error', class:'error', role:'alert'}));
+    if (!inChat) {
+        const [workflow] = await Promise.all([import('./workflow-ui.js?v=29'), import('./report-art.js?v=2')]);
+        if (current()) await profile(inner, syncAccountButton, workflow);
+        return;
+    }
     if (!chatId) {
-        inner.append(chatEmptyState(
-            chats.length ? 'Откройте чат' : 'Начните первый чат',
-            chats.length ? 'Выберите диалог в списке или начните новый.' :
-                me.role === 'customer' ? 'Новый чат создаст черновик паспорта проекта.' :
-                    'Новый чат начнёт интервью о вашей команде.',
-            iconButton('plus', 'Новый чат', wrap(newChat), 'primary', true),
-            chats.length ? btn('Список чатов', () => drawer.click(), 'mobile') : null));
+        const provider = me.role === 'provider';
+        const host = el('div',{class:'welcome-mascot home-mascot','aria-hidden':'true'});
+        inner.classList.add('home-page');
+        inner.append(el('section',{class:'panel home-intro'},
+            el('div',{class:'home-copy'},
+                el('h1',{},provider ? 'Расскажите о своей команде' : 'Расскажите о задаче бизнеса'),
+                txt(provider ? 'Опишите, чем занимается команда, и BizAI соберёт профиль.'
+                    : 'Опишите задачу. BizAI задаст короткие вопросы и соберёт заказ.')),
+            host, el('div',{class:'row home-actions'},iconButton('plus','Новый чат',wrap(newChat),'primary',true),
+                provider ? incomingOrders() : null)));
+        const mascot=new BizAI(host);const motion=makeMascotInteractive(host,mascot);
+        disposeComposer=()=>{motion.dispose();mascot.destroy();};
+        enterMascot(mascot.root);
         return;
     }
 
-    const mascot = mascotHost && window.BizAI ? new BizAI(mascotHost) : null;
-    const mascotMotion = mascot ? makeMascotInteractive(mascotHost, mascot) : null;
-    const voice = privateChat ? chatVoice(chatId, mascot, mascotMotion) : null;
+    const chatPath = '/chats/'+chatId;
+    const historyPath = chatPath+'/messages?limit=50';
+    const panelQuery = privateChat ? '' : '&include_panels=true';
+    const privateModules = privateChat ? Promise.all([
+        import('./mascot/bizai.js?v=36'), import('./mascot/interactions.js?v=36'), import('./chat-voice.js?v=36'),
+    ]) : null;
+    const accountId = me.id;
+    const [data, {chatComposer, followUpCard}, privateFeatures, projectFeatures] = await Promise.all([
+        demoChat ? {chat:demoChat, messages:demoChatMessages(accountId,demoChat)} : api(historyPath+panelQuery),
+        import('./chat-composer.js?v=52'), privateModules,
+        privateChat || demoChat ? null : import('./project-panels.js?v=46'), import('./report-art.js?v=2'),
+    ]);
+    if (!current()) return;
+    const mascot = privateFeatures ? new privateFeatures[0].BizAI(mascotHost) : null;
+    const mascotMotion = mascot ? privateFeatures[1].makeMascotInteractive(mascotHost, mascot) : null;
+    const voice = privateFeatures ? privateFeatures[2].chatVoice(chatId, me.id, mascot, mascotMotion, health) : null;
     let disposeInputs = () => {};
+    let stopProjectUpdates = () => {};
     let detailsLifetime;
-    const chatLifetime = new AbortController();
     function dispose() {
-        chatLifetime.abort();
         detailsLifetime?.abort();
+        stopProjectUpdates();
         disposeInputs();
         voice?.dispose();
         mascotMotion?.dispose();
@@ -532,94 +545,66 @@ async function render({showProjectNext = false, showInspector = false} = {}) {
     disposeComposer = dispose;
     window.addEventListener('pagehide', dispose);
 
-    const data = await api('/chats/'+chatId+'/messages');
-    if (!current()) return;
     if (voice && health?.speech_enabled) topActions.prepend(voice.auto);
     const initialReply = data.messages.slice().reverse().find(message => message.role === 'assistant');
     if (initialReply) voice?.remember(initialReply.id);
-    const welcome = (() => {
-        if (data.chat.kind === 'project') {
-            return chatEmptyState('Обсудите проект','Сообщения видны участникам проекта.');
-        }
-        const scoring = data.chat.kind === 'scoring';
-        if (!health?.ai_configured) {
-            return chatEmptyState(scoring ? 'Что умеет ваша команда?' : 'Что хотите улучшить в бизнесе?',
-                scoring ? 'Укажите навыки и опыт, чтобы подобрать подходящие проекты.' :
-                    'Заполните паспорт, чтобы перейти к подбору исполнителей.',
-                btn(scoring ? 'К анкете' : 'К паспорту', openChatDetails, 'empty-detail-action'));
-        }
-        const prompts = scoring
-            ? [['Рассказать о команде', 'Наша команда занимается…'], ['Описать кейс', 'Один из наших проектов — …']]
-            : [['Описать процесс', 'Сейчас мы…'], ['Поставить цель', 'Хотим сократить…']];
-        return chatEmptyState(scoring ? 'Что умеет ваша команда?' : 'Что хотите улучшить в бизнесе?',
-            'Начните с конкретного примера. БИЗИ задаст уточняющий вопрос.',
+    const welcome = el('div', {class:privateChat ? 'welcome welcome-card' : 'welcome'}, el('div', {class:'welcome-copy'},
+        el('h1', {}, data.chat.kind==='scoring' ? 'Что умеет ваша команда?' :
+            data.chat.kind==='project' ? 'Обсудите проект' : 'Расскажите о задаче бизнеса'),
+        txt(data.chat.kind === 'project' ? 'Сообщения видны участникам проекта.'
+            : data.chat.kind === 'diagnostic' ? (health?.ai_configured
+                ? 'Расскажите, что хотите улучшить. BizAI задаст короткие вопросы и сам соберёт заказ.'
+                : 'Для создания заказа в чате подключите BizAI.')
+            : health?.ai_configured ? 'Начните с конкретного примера. BizAI задаст уточняющий вопрос.' : 'Заполните профиль вручную.')));
+    if (data.chat.kind === 'scoring' && health?.ai_configured) {
+        const prompts = [['Рассказать о команде', 'Наша команда занимается…'], ['Описать кейс', 'Один из наших проектов — …']];
+        welcome.append(el('div', {class:'starter-actions'},
             ...prompts.map(([label, draft]) => {
                 const action = btn(label, () => inputs.prefill(draft), 'starter-action');
                 action.append(icon('arrow'));
                 return action;
-            }));
-    })();
+            })));
+    }
     const list = el('div', {class:'messages', role:'log', 'aria-label':'Сообщения чата', 'aria-live':'off', 'aria-relevant':'additions'});
     const details = el('div', {class:'chat-details'});
-    const pane = {
-        diagnostic:{label:'Паспорт', title:'Паспорт проекта'},
-        scoring:{label:'Анкета', title:'Анкета исполнителя'},
-        project:{label:'Проект', title:'Материалы проекта'},
-    }[data.chat.kind];
-    const inspector = el('aside',{class:'chat-inspector',id:'chat-inspector','aria-label':pane.title,tabindex:'0'},details);
-    const chatColumn = el('div',{class:'chat-column'},main);
-    const layout = el('div',{class:'chat-layout'},chatColumn,inspector);
-    const narrow = matchMedia('(max-width: 1030px)');
-    let chatScrollTop = 0;
-    const inspectorToggle = btn(pane.label, () => toggleInspector(!layout.classList.contains('inspector-open')), 'inspector-toggle');
-    inspectorToggle.setAttribute('aria-controls', inspector.id);
-    inspectorToggle.setAttribute('aria-expanded', 'false');
-    topActions.prepend(inspectorToggle);
-    workArea.append(layout);
-    workArea.insertBefore(errorBanner,layout);
-    inner.append(welcome, list);
-
-    function toggleInspector(open, focus = true) {
-        if (open && !narrow.matches) return;
-        const wasOpen = layout.classList.contains('inspector-open');
-        if (open === wasOpen) return;
-        if (open) chatScrollTop = main.scrollTop;
-        layout.classList.toggle('inspector-open',open);
-        inspectorToggle.setAttribute('aria-expanded', String(open));
-        inspectorToggle.textContent = open ? 'К чату' : pane.label;
-        if (!open) main.scrollTop = chatScrollTop;
-        if (focus) (open ? inspector : inspectorToggle).focus({preventScroll:true});
-    }
-    function openChatDetails() {
-        toggleInspector(true,false);
-        const disclosure = details.querySelector('details');
-        openPassportOnLoad = !disclosure;
-        if (disclosure) disclosure.open = true;
-        (disclosure?.querySelector('summary') || inspector).focus({preventScroll:true});
-    }
-    narrow.addEventListener('change', () => {
-        if (!narrow.matches) toggleInspector(false,false);
-    }, {signal:chatLifetime.signal});
-    inspector.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && !event.defaultPrevented && narrow.matches) toggleInspector(false);
-    });
+    let oldest = data.messages[0]?.id;
+    let newest = data.messages.at(-1)?.id || '';
+    const older = btn('Загрузить предыдущие сообщения', wrap(async () => {
+        older.disabled = true;
+        try {
+            const page = await api(historyPath+'&before='+encodeURIComponent(oldest));
+            if (!current()) return;
+            const anchor = list.firstElementChild;
+            const top = anchor?.getBoundingClientRect().top;
+            append(page.messages, false, true);
+            oldest = page.messages[0]?.id ?? oldest;
+            older.hidden = !page.has_more;
+            if (anchor) main.scrollTop += anchor.getBoundingClientRect().top - top;
+            if (older.hidden && document.activeElement === document.body) {
+                anchor?.setAttribute('tabindex','-1');
+                anchor?.focus({preventScroll:true});
+            }
+        } finally { older.disabled = false; }
+    }));
+    older.hidden = !data.has_more;
+    if (demoChat) inner.append(list);
+    else if (data.chat.kind === 'project') inner.append(details, welcome, older, list);
+    else inner.append(welcome, older, list, details);
     const seen = new Set();
     let activeFollowUp;
-    let detailsRequest = 0;
-    let previousDetails;
-    let openPassportOnLoad = false;
 
     function bubble(message, fresh, finalReport) {
         const scoring = data.chat.kind === 'scoring';
         const item = el('article', {class:'bubble '+(message.mine ? 'mine' : 'other')+
-            (fresh ? ' fresh' : '')+(finalReport ? ' report-card report-message' : '')},
-            finalReport ? reportHeading(scoring ? 'matching' : 'passport',scoring ? 'Черновик профиля' : 'Итог диагностики','BizAI')
-                : el('small', {class:'message-name'}, message.mine ? 'Вы' : message.role==='assistant' ? 'BizAI' : 'Собеседник'),
+            (fresh ? ' fresh' : '')+(finalReport && scoring ? ' report-card report-message' : '')},
+            finalReport && scoring ? reportHeading('matching','Черновик профиля','BizAI')
+                : el('small', {class:'message-name'}, message.mine ? 'Вы'
+                    : demoChat ? demoChat.title : message.role==='assistant' ? 'BizAI' : 'Собеседник'),
             el('div', {class:'message-text'}, message.text),
             message.role === 'assistant' && health?.speech_enabled ? voice?.buttons(message.id) : null);
         return item;
     }
-    function append(messages, fresh = false) {
+    function append(messages, fresh = false, prepend = false) {
         const added = [];
         let previous;
         for (const message of messages) {
@@ -629,7 +614,7 @@ async function render({showProjectNext = false, showInspector = false} = {}) {
             if (seen.has(message.id)) continue;
             seen.add(message.id);
             const item = bubble(message, fresh, finalReport);
-            if (message.role === 'assistant') {
+            if (!prepend && message.role === 'assistant') {
                 activeFollowUp?.remove();
                 activeFollowUp = null;
                 if (message.follow_up && data.chat.kind !== 'project') {
@@ -637,26 +622,20 @@ async function render({showProjectNext = false, showInspector = false} = {}) {
                     item.append(activeFollowUp);
                 }
             }
-            list.append(item);
             added.push(item);
         }
+        if (prepend) list.prepend(...added);
+        else list.append(...added);
         welcome.hidden = !!list.childElementCount;
         return added;
     }
 
     function scroll(fresh = false) {
-        if (narrow.matches && layout.classList.contains('inspector-open')) return;
         main.scrollTo({top:main.scrollHeight, behavior:fresh && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant'});
     }
-    const latestButton = btn('К последним сообщениям', () => scroll(true), 'chat-latest');
-    latestButton.hidden = true;
-    main.addEventListener('scroll', () => {
-        latestButton.hidden = main.scrollHeight - main.scrollTop - main.clientHeight < 180;
-    });
     let pendingBubble = null;
     function preview(text) {
         pendingBubble = bubble({text, mine:true}, true);
-        pendingBubble.classList.add('pending');
         list.append(pendingBubble);
         welcome.hidden = true;
         pendingBubble.scrollIntoView({
@@ -668,11 +647,10 @@ async function render({showProjectNext = false, showInspector = false} = {}) {
         pendingBubble = null;
         welcome.hidden = !!list.childElementCount;
     }
-    function sent(result) {
+    async function sent(result) {
         const userMessage = result.messages.find(message => message.mine);
         if (pendingBubble && userMessage && !seen.has(userMessage.id)) {
             seen.add(userMessage.id);
-            pendingBubble.classList.remove('pending');
             pendingBubble = null;
         } else clearPreview();
         const newItems = append(result.messages, true);
@@ -682,878 +660,111 @@ async function render({showProjectNext = false, showInspector = false} = {}) {
         if (newItems.length) newItems.at(-1).scrollIntoView({
             block:'nearest', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
         });
-        const request = ++detailsRequest;
-        void Promise.all([api('/chats/'+chatId+'/messages'), refresh()]).then(async ([latest]) => {
-            if (!current() || request !== detailsRequest) return;
-            drawHistory();
-            await showDetails(latest.chat,request);
-        }).catch(() => { /* The next chat load refreshes the cards. */ });
+        if (privateChat) {
+            try { await reloadDetails(); }
+            catch { /* The committed messages are already visible. */ }
+        }
     }
 
-    async function showDetails(chat, request = ++detailsRequest) {
+    async function reloadDetails() {
+        const state = await api(chatPath+'/state');
+        if (!current()) return;
+        chats = chats.map(chat => chat.id === chatId ? state.chat : chat);
+        drawHistory();
+        showDetails(state);
+    }
+
+    function showDetails({chat, project: existing}) {
         if (chat.kind === 'project') return;
-        let existing = null;
-        if (chat.kind === 'diagnostic') existing = (await api('/projects')).find(project => project.chat_id === chat.id);
-        if (!current() || request !== detailsRequest) return;
-        const context = chat.context;
-        const nextDetails = JSON.stringify([existing,context.provider,context.source,context.field_sources,
-            context.conflicts,context.prototype_suggestion,chat.profile_completeness]);
-        if (previousDetails === nextDetails) return;
-        previousDetails = nextDetails;
-        const passportOpen = details.querySelector('.passport-content')?.open ??
-            (showProjectNext || showInspector || openPassportOnLoad);
-        openPassportOnLoad = false;
         detailsLifetime?.abort();
         detailsLifetime = new AbortController();
         details.replaceChildren();
-        const editor = chat.kind === 'diagnostic' && me.role === 'customer' && existing?.status === 'draft'
-            ? editDetails('Дополнить паспорт', existing.passport, PASSPORT_FIELDS, async value => {
-                await api('/chats/'+chat.id+'/passport?version='+existing.version, 'PUT', value);
-                await render({showInspector:true});
-            })
-            : null;
-        if (existing) details.append(projectCard(existing, context, editor, detailsLifetime.signal,passportOpen));
-        else if (chat.kind === 'diagnostic') details.append(el('section',{class:'passport-card'},
-            el('h2',{},'Паспорт проекта'),txt('У этого диалога нет паспорта.')));
+        const context = chat.context;
+        if (chat.kind === 'diagnostic') {
+            if (existing && context.quick_diagnostic && context.interview?.outcome === 'recommendation') {
+                const target = el('div', {'aria-live':'polite'}, txt('Загружаем заказ…'));
+                details.append(target);
+                if (buildDemoChats([chat],me.role).length) details.append(txt('Демо-чаты доступны в разделе «Проектные чаты».'));
+                loadOrder(existing, target, detailsLifetime.signal);
+            } else if (existing?.status === 'confirmed') {
+                details.append(orderSummary(existing.passport), publicationControls(existing, reloadDetails),
+                    invoicePilotControls(existing, context));
+            }
+            return;
+        }
+        if (chat.kind === 'scoring') details.append(incomingOrders());
         if (chat.kind === 'scoring' && context.provider) {
+            const saved = el('p',{class:'profile-save-status',role:'status'});
             details.append(el('section',{class:'report-card'},
                 reportHeading('matching','Черновик профиля'), readable(context.provider, PROVIDER_FIELDS),
                 draftSources(context, PROVIDER_FIELDS), completenessCard(chat.profile_completeness),
-                btn('Сохранить профиль', wrap(async () => {
+                el('div',{class:'row'},btn('Сохранить профиль', wrap(async () => {
                     me = await api('/me/provider-profile', 'PUT', context.provider);
-                    alert('Профиль сохранён как заявленный');
-                }), 'primary')));
+                    saved.textContent = 'Профиль сохранён.';
+                }), 'primary'), saved)));
+            if (buildDemoChats([chat],me.role).length) details.append(txt('Демо-чаты доступны в разделе «Проектные чаты».'));
         }
         if (chat.kind === 'scoring' && me.role === 'provider') {
             details.append(editDetails('Заполнить профиль вручную', context.provider || me.profile || {}, PROVIDER_FIELDS, async value => {
                 me = await api('/me/provider-profile', 'PUT', value);
-                await render();
+                await reloadDetails();
             }));
         }
     }
 
     append(data.messages);
     list.setAttribute('aria-live', 'polite');
-    const inputs = chatComposer(data.chat, {sent, preview, clearPreview, voice});
+    const inputs = chatComposer(data.chat, {
+        sent, preview, clearPreview, voice, health, chatDrafts,
+        sendDraft:demoChat ? (chat,draft) => sendDemoMessage(accountId,chat,draft) : undefined,
+    });
     disposeInputs = inputs.dispose;
-    const compose = el('div', {class:'dock-inner'}, voice?.status, inputs.status, inputs.retry, inputs.review,
-        el('div', {class:'composer'}, inputs.textarea, el('div', {class:'composer-actions'}, inputs.tools, inputs.send)),
-        el('small', {class:'keyboard-hint'}, el('kbd', {}, 'Enter'), ' — отправить · ',
-            el('kbd', {}, 'Shift'), ' + ', el('kbd', {}, 'Enter'), ' — новая строка'));
+    const compose = el('div', {class:'dock-inner'}, voice?.status, inputs.status, inputs.retry, inputs.voiceOptions, inputs.review,
+        el('div', {class:'composer'}, inputs.textarea, el('div', {class:'composer-actions'}, inputs.tools, inputs.send)));
     const mascotDock = mascotHost ? el('div', {class:'mascot-anchor'}, mascotHost, voice?.cloud) : null;
-    chatColumn.append(el('div', {class:'composer-dock'}, latestButton, el('div', {class:'dock-layout'}, mascotDock, compose)));
-    // Keep the composer track the same width as the message area when a scrollbar takes space.
-    function alignComposer() {
-        chatColumn.style.setProperty('--chat-scrollbar', (main.offsetWidth-main.clientWidth)+'px');
-    }
-    const chatResize = new ResizeObserver(alignComposer);
-    chatResize.observe(main);
-    chatLifetime.signal.addEventListener('abort', () => chatResize.disconnect(), {once:true});
-    alignComposer();
+    workArea.append(el('div', {class:'composer-dock'}, el('div', {class:'dock-layout'}, mascotDock, compose)));
+    if(mascot) enterMascot(mascot.root); else {entranceOrigin=null;cancelFlight();}
     if (data.chat.kind === 'project') {
+        const {termsPanel, pilotPanel, projectBrief, watchProject} = projectFeatures;
         const terms = termsPanel(chatId), pilot = pilotPanel(chatId);
-        const brief = projectBrief(chatId);
-        details.append(el('section',{class:'passport-card'},
-            el('h2',{},'Паспорт проекта'),
-            passportContent(false,el('div',{class:'chat-details'},brief.node,terms.node,pilot.node))));
-        const refreshPanels = () => Promise.all([brief.refresh(), terms.refresh(), pilot.refresh()]);
-        refreshPanels().catch(error => { if (current()) showError(error); });
-        poll = setInterval(async () => {
-            if (!current()) return;
-            try {
-                const fresh = await api('/chats/'+chatId+'/messages');
-                if (!current()) return;
-                const atEnd = main.scrollHeight - main.scrollTop - main.clientHeight < 100;
-                if (append(fresh.messages, true).length && atEnd) scroll(true);
-                await refreshPanels();
-            } catch {}
-        }, 3000);
-    } else await showDetails(data.chat);
-    if (current()) {
-        scroll();
-        if (showProjectNext || showInspector) toggleInspector(true,false);
-        const nextStep = showProjectNext && details.querySelector('[data-project-next]');
-        if (nextStep) {
-            nextStep.scrollIntoView({block:'center'});
-            nextStep.focus({preventScroll:true});
-        }
-    }
-}
-const PASSPORT_FIELDS=[['industry','Отрасль'],['process','Текущий процесс'],['pain','Проблема'],['baseline','Исходные показатели'],['goal','Цель'],['kpi','KPI (по одному на строку)','list'],['data','Данные'],['constraints','Ограничения'],['budget_rub','Бюджет пилота, ₽','number'],['deadline_days','Срок, дней','number'],['skills','Компетенции (по одной на строку)','list'],['route','Маршрут',['unknown','buy','adapt','build','non_ai']]];
-const PROVIDER_FIELDS=[['company','Название компании / команды'],['kind','Тип',['company','individual','talent']],['skills','Навыки (по одному на строку)','list'],['industries','Отрасли (по одной на строку)','list'],['products','Продукты (по одному на строку)','list'],['evidence','Портфолио (по одной записи на строку)','list'],['limitations','Ограничения'],['price_min_rub','Пилот от, ₽','number'],['available_days','Старт через дней','number'],['free_poc','Добровольно готов к бесплатному PoC','bool']];
-const REQUIREMENT_FIELDS = [
-    ['title','Требование',160], ['category','Категория',['functional','integration','security','operational']],
-    ['priority','Приоритет',[null,'must','should','could']], ['acceptance','Критерий приёмки',1000], ['capability','Тег для подбора',160],
-    ['minimum_level','Минимальный уровень навыка 0–4','number']
-];
-const METRIC_FIELDS = [
-    ['name','Название показателя',160], ['unit','Единица измерения',160], ['baseline','Исходное значение','decimal'],
-    ['target','Целевое значение','decimal'], ['operator','Сравнение',[null,'lte','gte','eq']],
-    ['method','Метод измерения',1000], ['source','Источник данных',1000]
-];
-const PASSPORT_METRIC_FIELDS = [...METRIC_FIELDS,
-    ['baseline_origin','Происхождение исходного значения',['unknown','customer_reported','document_reported','demo_assumption']],
-    ['baseline_source','Источник или план замера базы',1000],
-    ['target_origin','Происхождение порога',['proposed','customer_reported','demo_assumption']],
-    ['sample','Выборка',1000],['period','Период измерения',1000],['responsible','Ответственный',160]];
-const HYPOTHESIS_IDS = ['H1','H2','H3','H4'];
-const HYPOTHESIS_SOURCE_FIELDS = [['company_id','ID карточки KUB',160],['url','Точный URL из карточки',2048],
-    ['relevance','Связь с гипотезой (заявленные услуги, не проверенный опыт)',1000]];
-const HYPOTHESIS_FIELDS = [
-    ['id','ID',HYPOTHESIS_IDS],['title','Название',160],['action','Что меняем',1000],
-    ['expected_effect','Ожидаемый эффект (гипотеза)',1000],['basis','Основание ожидания',1000],
-    ['risk','Риски',1000],['applicability','Условия применимости',1000],
-    ['constraints_fit','Совместимость с ограничениями',['unknown','compatible','conflict']],
-    ['sample','Выборка',1000],['comparison','С чем сравнить',1000],['measurement','Как измерить',1000],
-    ['success','Условие подтверждения',1000],['falsification','Условие опровержения',1000],
-    ['probability_reason','Вероятность не оценена — какие сведения нужны',1000],
-    ['cost_rub','Оценка стоимости гипотезы, ₽ (если известна)','number'],
-    ['duration_days','Оценка срока гипотезы, дней (если известна)','number'],['estimate_basis','Основание оценки',1000],
-    ['source_refs','Карточки источников, не проверенные исполнители',{fields:HYPOTHESIS_SOURCE_FIELDS,max:5}]
-];
-const COMPETENCY_FIELDS = [['name','Навык',160],['level','Самооценка 0–4','number'],['example','Пример применения',1000]];
-const OFFERING_FIELDS = [['name','Решение',160],['maturity','Зрелость',[null,'prototype','pilot','production']],
-    ['integrations','Интеграции (по одной на строку)','list']];
-const EVIDENCE_FIELDS = [['title','Название',160],['kind','Тип',['portfolio','repository','demo','case','training']],
-    ['reference','Ссылка или описание',1000],['outcome','Заявленный результат',1000]];
-PASSPORT_FIELDS.push(['scale','Масштаб',1000],['impact','Последствия',1000],
-    ['decision_process','Как принимается решение',1000],['metrics','Измеримые KPI (пороги черновика на согласование)',{fields:PASSPORT_METRIC_FIELDS,max:10}],
-    ['requirements','Требования',{fields:REQUIREMENT_FIELDS,max:20}],
-    ['hypotheses','Четыре гипотезы',{fields:HYPOTHESIS_FIELDS,max:4}],
-    ['recommendation_id','Предложение первой проверки',[null,...HYPOTHESIS_IDS]],
-    ['recommendation_reason','Обоснование рекомендации',1000],
-    ['unknown_fields','Неизвестные сведения (по одному на строку)','list'],
-    ['legacy_hypotheses','Старые текстовые предложения v2.1 (не проверяемые гипотезы)','list']);
-PROVIDER_FIELDS.push(['delivery_days','Длительность работ, дней','number'],
-    ['implementation_min_rub','Внедрение от, ₽','number'],['competencies','Самооценка компетенций',{fields:COMPETENCY_FIELDS,max:30}],
-    ['offerings','Решения и интеграции',{fields:OFFERING_FIELDS,max:20}],
-    ['evidence_claims','Заявленные доказательства',{fields:EVIDENCE_FIELDS,max:20}],
-    ['declared_controls','Меры безопасности и эксплуатации (по одной на строку)','list']);
-const labels={pass:'Выполнен',fail:'Не выполнен',not_measured:'Не измерен',not_applicable:'Неприменим',
-    scope:'Объём работ',quality:'Качество',deadline:'Срок',payment:'Тестовый платёж',other:'Другое',
-    resume:'Возобновить пилот',recovery_check:'Проверить возможность замены',
-    verified:'Подтвердить доказательство',rejected:'Отклонить доказательство',synthetic:'Синтетические данные',deidentified:'Обезличенные данные',
-    measured:'Фактическое измерение',simulated:'Симуляция',accept:'Принять',changes:'Вернуть на доработку',reject:'Отклонить',functional:'Функции',integration:'Интеграция',security:'Безопасность',operational:'Эксплуатация',
-    must:'Обязательно',should:'Желательно',could:'Опционально',lte:'Не более',gte:'Не менее',eq:'Равно',
-    private:'Только мне',moderation:'На модерацию',prototype:'Прототип',pilot:'Пилот',production:'В эксплуатации',portfolio:'Портфолио',repository:'Репозиторий',
-    demo:'Демонстрация',case:'Кейс',training:'Учебный проект',customer_reported:'Со слов заказчика',document_reported:'Из документа (не проверено)',demo_assumption:'Условные данные демонстрации',proposed:'Предложено, на согласование',compatible:'Нет известных противоречий',conflict:'Нарушает обязательное ограничение',unknown:'Не определён',buy:'Готовый продукт',adapt:'Кастомизация',build:'Разработка',non_ai:'Без ИИ',company:'Компания',individual:'Специалист',talent:'Молодая команда'};
-const DEAL_FIELDS = [
-    ['scope','Объём работ',1000], ['price_rub','Цена, ₽','number'], ['duration_days','Срок выполнения, дней','number'],
-    ['data_policy','Какие данные используются и как',1000],
-    ['data_mode','Режим данных',[null,'synthetic','deidentified']], ['usage_rights','Права использования результата',1000],
-    ['acceptance','Правила приёмки',1000], ['metrics','KPI',{fields:METRIC_FIELDS,max:10}]
-];
-
-const photoRetryDelays = [2, 5, 10, 10, 15, 15, 20, 20, 25, 30];
-
-function waitForRetry(seconds, signal) {
-    return new Promise((resolve, reject) => {
-        if (signal.aborted) { reject(signal.reason); return; }
-        const abort = () => {
-            clearTimeout(timer);
-            reject(signal.reason);
-        };
-        const timer = setTimeout(() => {
-            signal.removeEventListener('abort', abort);
-            resolve();
-        }, seconds * 1000);
-        signal.addEventListener('abort', abort, {once:true});
-    });
-}
-
-async function extractText(chatId, kind, file, mime, signal) {
-    const url = '/api/chats/'+chatId+'/attachments/'+kind;
-    const headers = {'Content-Type':mime, 'X-BizIT-Request':'1'};
-    if (kind !== 'pdf') headers['X-BizIT-Media-Consent'] = 'synthetic';
-    for (let attempt = 0; ; attempt++) {
-        let delay = 0;
-        try {
-            const response = await fetch(url, {
-                method:'POST', headers, body:file, signal
-            });
-            const result = await response.json().catch(() => null);
-            if (response.ok && typeof result?.text === 'string') return result;
-            const retryable = result?.retryable ?? (
-                !result?.detail && [408, 429, 500, 502, 503, 504].includes(response.status)
-            );
-            if (kind !== 'photo' || !retryable) {
-                const error = new Error(typeof result?.detail === 'string' ? result.detail : 'Не удалось обработать файл.');
-                error.retryable = result?.retryable === true;
-                throw error;
-            }
-            delay = result?.retry_after || 0;
-        } catch (error) {
-            if (kind !== 'photo' || signal.aborted || !(error instanceof TypeError)) throw error;
-        }
-        if (attempt === photoRetryDelays.length || delay > 120) {
-            throw new Error('Временно не удалось распознать фото. Попробуйте позже.');
-        }
-        await waitForRetry(Math.max(photoRetryDelays[attempt], delay), signal);
-    }
-}
-
-const messageRetryDelays = [1, 2, 4, 8, 12, 16, 24];
-
-async function submitMessage(chatId, draft, signal) {
-    const url = '/api/chats/'+chatId+'/messages';
-    for (let attempt = 0; ; attempt++) {
-        let delay = 0;
-        try {
-            const response = await fetch(url, {
-                method:'POST', headers:{'Content-Type':'application/json', 'X-BizIT-Request':'1'},
-                body:JSON.stringify(draft), signal
-            });
-            const result = await response.json().catch(() => null);
-            if (response.ok && Array.isArray(result?.messages)) return result;
-            const retryable = result?.retryable ?? (
-                !result?.detail && [200, 408, 425, 429, 500, 502, 503, 504].includes(response.status)
-            );
-            if (!retryable) throw new Error(typeof result?.detail === 'string' ? result.detail : 'Проверьте текст сообщения.');
-            delay = result?.retry_after || 0;
-        } catch (error) {
-            if (signal.aborted || !(error instanceof TypeError)) throw error;
-        }
-        if (attempt === messageRetryDelays.length || delay > 30) {
-            throw new Error('Не удалось отправить сообщение. Текст сохранён в поле ввода.');
-        }
-        await waitForRetry(Math.max(delay, messageRetryDelays[attempt]), signal);
-    }
-}
-
-function chatComposer(chat, {sent, preview, clearPreview, voice}) {
-    const textarea = el('textarea', {placeholder:'Сообщение…','aria-label':'Сообщение',maxlength:12000});
-    const lifetime = new AbortController();
-    let processing = false, sendPending = false, recording = null, failedVoice = null, remoteAllowed = false;
-
-    function confirmMedia() {
-        if (!health?.ai_configured) {
-            setStatus('AI не подключён. PDF с текстовым слоем можно обработать локально.');
-            return false;
-        }
-        remoteAllowed ||= confirm('Отправить синтетическую запись или фото на внешнюю обработку? Используйте вымышленные данные.');
-        return remoteAllowed;
-    }
-    textarea.value = chatDrafts.get(chat.id)?.text || '';
-    textarea.addEventListener('input', () => {
-        if (textarea.value) chatDrafts.set(chat.id, {text:textarea.value});
-        else chatDrafts.delete(chat.id);
-        updateControls();
-    });
-    const send = iconButton('send', 'Отправить', async () => {
-        const text = textarea.value;
-        if (sendPending || processing || recording || !text.trim()) return;
-        if (chat.kind !== 'project' && ['/готово','/ready'].includes(text.trim().toLowerCase())) {
-            setStatus('Черновик обновляется в обычном диалоге. Напишите о задаче или дополните паспорт в форме.');
-            return;
-        }
-        const saved = chatDrafts.get(chat.id);
-        const draft = {text, request_id:saved?.text === text && saved.request_id || crypto.randomUUID(),
-            automatic_speech:voice?.unlockIfAutomatic() ?? false};
-        chatDrafts.set(chat.id, draft);
-        sendPending = true;
-        textarea.value = '';
-        setStatus(chat.kind === 'project' ? 'Отправляем…' : '');
-        voice?.setWork('message', true);
-        textarea.focus({preventScroll:true});
-        preview(text);
-        updateControls();
-        let result;
-        try {
-            result = await submitMessage(chat.id, draft, lifetime.signal);
-            if (chatDrafts.get(chat.id) === draft) chatDrafts.delete(chat.id);
-        } catch (error) {
-            if (!lifetime.signal.aborted) {
-                textarea.value = text;
-                clearPreview();
-                setStatus(error.message);
-            }
-        } finally {
-            sendPending = false;
-            if (!lifetime.signal.aborted) {
-                voice?.setWork('message', false);
-                updateControls();
-            }
-        }
-        if (result && !lifetime.signal.aborted) {
-            setStatus('');
-            sent(result);
-        }
-    }, 'primary send-button', true);
-    textarea.addEventListener('keydown', event => {
-        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-            event.preventDefault();
-            send.click();
-        }
-    });
-
-    const status = el('div', {role:'status', class:'foot'});
-    status.hidden = true;
-    const retry = btn('Повторить расшифровку', () => {
-        if (failedVoice && !processing && !recording && !sendPending) {
-            processFile('voice', failedVoice.file, failedVoice.mime);
-        }
-    }, 'retry-voice');
-    retry.hidden = true;
-    const review = el('textarea', {'aria-label':'Распознанный текст'});
-    const reviewPanel = el('div', {class:'review-panel'}, review, btn('Добавить в сообщение', () => {
-        if (insertText(review.value)) {
-            review.value = '';
-            reviewPanel.hidden = true;
-            setStatus('Проверьте текст перед отправкой.');
-        } else {
-            setStatus('Сократите текст до 12 000 символов вместе с сообщением.');
-        }
-    }), btn('Убрать', () => {
-        review.value = '';
-        reviewPanel.hidden = true;
-        setStatus('');
-    }));
-    reviewPanel.hidden = true;
-
-    function setStatus(text) {
-        status.textContent = text;
-        status.hidden = !text;
-    }
-
-    function insertText(text) {
-        const combined = [textarea.value.trim(), text.trim()].filter(Boolean).join('\n\n');
-        if (Array.from(combined).length > 12000) return false;
-        textarea.value = combined;
-        chatDrafts.set(chat.id, {text:combined});
-        textarea.focus();
-        return true;
-    }
-
-    async function processFile(kind, file, mime) {
-        failedVoice = null;
-        processing = true;
-        voice?.setWork(kind, true);
-        updateControls();
-        setStatus(kind === 'voice' ? 'Расшифровываем запись…' : '');
-        try {
-            const result = await extractText(chat.id, kind, file, mime, lifetime.signal);
-            if (lifetime.signal.aborted) return;
-            if (kind === 'photo' || kind === 'pdf') voice?.celebrate(kind);
-            if (insertText(result.text)) {
-                setStatus(['Проверьте текст перед отправкой.', result.note].filter(Boolean).join(' '));
-            } else {
-                review.value = result.text;
-                reviewPanel.hidden = false;
-                setStatus('Сократите распознанный текст перед добавлением в сообщение.');
-                review.focus();
-            }
-        } catch (error) {
-            if (!lifetime.signal.aborted) {
-                if (kind === 'voice' && (error.retryable || error instanceof TypeError)) failedVoice = {file, mime};
-                setStatus(error instanceof TypeError ? 'Связь прервалась.' : error.message);
-            }
-        } finally {
-            processing = false;
-            if (!lifetime.signal.aborted) {
-                voice?.setWork(kind, false);
-                updateControls();
-            }
-        }
-    }
-
-    function fileButton(label, kind, glyph, extensions, withText = true) {
-        const input = el('input', {type:'file', accept:extensions.map(ext => '.'+ext).join(',')});
-        input.hidden = true;
-        input.addEventListener('change', () => {
-            const file = input.files[0];
-            input.value = '';
-            if (!file || processing || sendPending || recording) return;
-            const extension = file.name.split('.').pop().toLowerCase();
-            const types = {
-                pdf:'application/pdf', jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png',
-                webp:'image/webp', webm:'audio/webm', mp4:'audio/mp4', m4a:'audio/mp4',
-                ogg:'audio/ogg', wav:'audio/wav', mp3:'audio/mpeg', flac:'audio/flac'
+        const brief = projectBrief(chatId, me.role);
+        details.append(brief.node, terms.node, pilot.node);
+        function panelUpdate() {
+            const showBrief = brief.prepare(), showTerms = terms.prepare(), showPilot = pilot.prepare();
+            return panels => {
+                if (!panels) return;
+                showBrief(panels.brief);
+                showTerms(panels.terms);
+                showPilot(panels.pilot);
             };
-            if (!extensions.includes(extension)) {
-                setStatus('Допустимые форматы: '+extensions.join(', ')+'.');
-                return;
-            }
-            const limit = {pdf:10, photo:8, voice:5}[kind];
-            if (!file.size || file.size > limit * 1024 ** 2) {
-                setStatus('Файл пуст или больше '+limit+' МБ.');
-                return;
-            }
-            if (kind !== 'pdf' && !confirmMedia()) return;
-            processFile(kind, file, types[extension] || file.type);
-        });
-        return [iconButton(glyph, label, () => input.click(), 'tool', withText), input];
-    }
-
-    function release(session) {
-        clearTimeout(session.timer);
-        session.stopAnalysis?.();
-        session.stopAnalysis = null;
-        if (session.monitor && session.monitor.state !== 'closed') {
-            session.monitor.close().catch(() => {});
         }
-        session.stream?.getTracks().forEach(track => track.stop());
-    }
-
-    function finishRecording(session) {
-        if (recording !== session || session.recorder?.state !== 'recording') return;
-        session.recorder.stop();
-        release(session);
-        updateControls();
-    }
-
-    const mic = iconButton('mic', 'Голос', async () => {
-        if (recording?.recorder?.state === 'recording') {
-            finishRecording(recording);
-            return;
+        panelUpdate()(data.panels);
+        let polling = false;
+        async function pollProject() {
+            if (!current() || document.hidden || polling) return;
+            polling = true;
+            try {
+                let more;
+                do {
+                    const applyPanels = panelUpdate();
+                    const fresh = await api(historyPath+'&after='+encodeURIComponent(newest)+panelQuery);
+                    if (!current()) return;
+                    const atEnd = main.scrollHeight - main.scrollTop - main.clientHeight < 100;
+                    const received = append(fresh.messages, true).length;
+                    newest = fresh.messages.at(-1)?.id ?? newest;
+                    applyPanels(fresh.panels);
+                    if (received && atEnd) scroll(true);
+                    more = fresh.has_more;
+                } while (more);
+            } catch { /* Recover on the next poll. */ }
+            finally { polling = false; }
         }
-        if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-            setStatus('Запись недоступна в этом браузере. Можно загрузить аудиофайл.');
-            return;
-        }
-        if (!confirmMedia()) return;
-        const session = {chunks:[], monitor:openVoiceMonitor()};
-        failedVoice = null;
-        recording = session;
-        updateControls();
-        setStatus('Разрешите доступ к микрофону.');
-        try {
-            session.stream = await navigator.mediaDevices.getUserMedia({
-                audio:{channelCount:1, echoCancellation:true, noiseSuppression:true, autoGainControl:true}
-            });
-            if (recording !== session) {
-                release(session);
-                return;
-            }
-            const formats = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'];
-            const mimeType = formats.find(type => MediaRecorder.isTypeSupported(type));
-            const options = {audioBitsPerSecond:64000, ...(mimeType ? {mimeType} : {})};
-            const recorder = new MediaRecorder(session.stream, options);
-            session.recorder = recorder;
-            recorder.addEventListener('dataavailable', event => {
-                if (event.data.size) session.chunks.push(event.data);
-            });
-            recorder.addEventListener('error', () => {
-                if (recording === session) cancelRecording('Не удалось записать звук.');
-            });
-            recorder.addEventListener('stop', () => {
-                release(session);
-                if (recording !== session) return;
-                recording = null;
-                if (session.emptySilence) {
-                    setStatus('Речь не обнаружена. Нажмите «Голос», чтобы начать заново.');
-                    updateControls();
-                    return;
-                }
-                const audio = new Blob(session.chunks, {type:session.chunks[0]?.type || recorder.mimeType});
-                processAudio(audio);
-            });
-            recorder.start();
-            session.timer = setTimeout(() => finishRecording(session), VOICE_RECORDING_LIMIT_MS);
-            if (session.monitor) {
-                session.stopAnalysis = watchMicrophone(session.monitor, session.stream, spoke => {
-                    session.emptySilence = !spoke;
-                    finishRecording(session);
-                });
-            }
-            setStatus('Идёт запись.');
-            updateControls();
-        } catch {
-            if (recording === session) cancelRecording('Микрофон недоступен. Проверьте разрешение или загрузите аудиофайл.');
-        }
-    }, 'tool', true);
-
-    function processAudio(audio) {
-        recording = null;
-        if (!audio.size || audio.size > 5 * 1024 ** 2) {
-            setStatus('Запись пуста или больше 5 МБ.');
-            updateControls();
-            return;
-        }
-        processFile('voice', audio, audio.type.split(';')[0]);
-    }
-
-    function cancelRecording(message = '') {
-        const session = recording;
-        recording = null;
-        if (session?.recorder?.state === 'recording') session.recorder.stop();
-        if (session) release(session);
-        setStatus(message);
-        updateControls();
-    }
-
-    const cancelVoice = btn('Отменить запись', () => cancelRecording('Запись отменена.'));
-    const [pdf, pdfInput] = fileButton('PDF','pdf','file',['pdf']);
-    const [audio, audioInput] = fileButton('Загрузить аудио','voice','audio',
-        ['webm','mp4','m4a','ogg','wav','mp3','flac'],false);
-    const [photo, photoInput] = fileButton('Фото','photo','photo',['jpg','jpeg','png','webp']);
-    function updateControls() {
-        textarea.readOnly = sendPending;
-        const isRecording = recording?.recorder?.state === 'recording';
-        const locked = processing || sendPending || !!recording;
-        pdf.disabled = audio.disabled = photo.disabled = retry.disabled = locked;
-        send.disabled = locked || !textarea.value.trim();
-        retry.hidden = !failedVoice;
-        mic.classList.toggle('is-recording', !!isRecording);
-        mic.disabled = processing || sendPending || (!!recording && !isRecording);
-        const micLabel = isRecording ? 'Стоп и расшифровать' : 'Голос';
-        mic.setAttribute('aria-label', micLabel);
-        mic.title = micLabel;
-        mic.querySelector('span').textContent = micLabel;
-        voice?.setMic(!!recording, !!isRecording);
-        cancelVoice.hidden = !recording;
-    }
-    function dispose() {
-        lifetime.abort();
-        if (recording) cancelRecording();
-    }
-    updateControls();
-
-    const tools = chat.kind === 'project' ? null : el('div', {class:'attachment-tools'},
-        pdf,pdfInput,mic,cancelVoice,health?.ai_configured ? [audio,audioInput] : null,photo,photoInput);
-    return {textarea, send, tools, status, retry, review:reviewPanel, dispose, addAnswer(text) {
-        if (sendPending || processing || recording || textarea.readOnly) return false;
-        const draft = [textarea.value.trim(),text].filter(Boolean).join('\n\n');
-        if (draft.length > textarea.maxLength) {
-            setStatus('Сократите черновик, чтобы добавить уточнение.');
-            return false;
-        }
-        textarea.value = draft;
-        textarea.dispatchEvent(new Event('input'));
-        textarea.focus();
-        return true;
-    }, prefill(text) {
-        if (!textarea.value.trim() && !textarea.readOnly) {
-            textarea.value = text;
-            textarea.dispatchEvent(new Event('input'));
-        }
-        textarea.focus();
-        textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-    }};
+        stopProjectUpdates = watchProject(chatId, health?.project_websocket, pollProject);
+    } else if (privateChat) showDetails(data);
+    if (current()) scroll();
 }
-
-function followUpCard(followUp, addAnswer) {
-    const custom = el('input',{type:'text',required:'',maxlength:'2000'});
-    const customForm = el('form',{class:'manualform'},
-        el('label',{class:'field'},'Ваш ответ',custom),el('button',{type:'submit'},'Добавить ответ'));
-    const other = el('details',{class:'follow-up-custom'},el('summary',{},'Свой вариант'),customForm);
-    const card = el('fieldset',{class:'follow-up'},el('legend',{},followUp.question),
-        ...followUp.options.map(option => btn(option,() => choose(option))),other);
-    customForm.addEventListener('submit',event => {
-        event.preventDefault();
-        if (custom.value.trim()) choose(custom.value.trim());
-    });
-    function choose(answer) {
-        if (!addAnswer('Уточнение: '+followUp.question+'\nОтвет: '+answer)) return;
-        card.disabled = true;
-        other.open = false;
-        card.append(el('small',{role:'status'},'Ответ добавлен в черновик сообщения.'));
-    }
-    return card;
-}
-
-function termsPanel(chatId) {
-    const endpoint = '/chats/'+chatId+'/terms';
-    const node = panel('Условия сделки',txt('Загружаем условия…'));
-    let last = '';
-    let sequence = 0;
-    async function refresh(force = false) {
-        const request = ++sequence;
-        const state = await api(endpoint);
-        if (!node.isConnected || request !== sequence) return;
-        const current = state.versions[0];
-        const serialized = JSON.stringify(state);
-        if (!force && (serialized === last || node.querySelector('[data-terms-editor][open]'))) return;
-        last = serialized;
-        const status = el('div',{role:'status'});
-        const buttons = el('div',{class:'row'});
-        const details = current ? termsVersion(current, true) : txt('Предложите первую версию условий.');
-        const editable = ['negotiation','agreed'].includes(state.status);
-        if (editable && current && !current.approvals[state.viewer]) {
-            const approve = btn('Подтвердить версию '+current.version,wrap(async () => {
-                approve.disabled = true;
-                try {
-                    if (state.smart) await smartPost(endpoint+'/'+current.version+'/approve',
-                        {terms_hash:current.hash,acknowledged:true});
-                    else await api(endpoint+'/'+current.version+'/approve','POST');
-                    await refresh(true);
-                } finally { approve.disabled = false; }
-            }), 'primary');
-            buttons.append(approve);
-        }
-        let editor = null;
-        if (editable) {
-            editor = editDetails(current ? 'Предложить новую версию' : 'Предложить условия',
-                current?.terms || {}, DEAL_FIELDS, async terms => {
-                    const body = {base_version:state.current_version,terms};
-                    if (state.smart) await smartPost(endpoint,body);
-                    else await api(endpoint,'POST',body);
-                    await refresh(true);
-                });
-            editor.setAttribute('data-terms-editor','');
-            editor.addEventListener('toggle',() => {
-                if (!editor.open && editor.isConnected) refresh().catch(showError);
-            });
-        }
-        const history = state.versions.length > 1 ? el('details',{},el('summary',{},'История условий'),
-            ...state.versions.slice(1).map(version => termsVersion(version))) : null;
-        status.textContent = current?.approvals.customer && current?.approvals.provider ? 'Условия согласованы обеими сторонами' :
-            current ? 'Ожидает подтверждения обеих сторон' : '';
-        node.replaceChildren(...el('div',{},el('b',{},'Условия сделки'), status, details, buttons, editor, history).childNodes);
-    }
-    return {node,refresh};
-}
-
-function termsVersion(version, expanded = false) {
-    const who = {customer:'Заказчик',provider:'Исполнитель'};
-    const changes = DEAL_FIELDS.filter(([key]) => version.changed_fields?.includes(key)).map(([,label]) => label);
-    return el('details',expanded ? {class:'panel',open:''} : {class:'panel'},el('summary',{},'Версия '+version.version+' · предложил '+who[version.author].toLowerCase()),
-        ...Object.entries(version.approvals).map(([role,approved]) =>
-            txt(who[role]+': '+(approved ? 'подтвердил' : 'ожидает подтверждения'))),
-        version.version > 1 && changes.length ? txt('Изменено в этой редакции — '+changes.join(', ')) : null,
-        readable(version.terms,DEAL_FIELDS));
-}
-
-function pilotPanel(chatId) {
-    const endpoint = '/chats/'+chatId+'/pilot';
-    const node = panel('Пилот',txt('Загружаем состояние…'));
-    let last = '';
-    let sequence = 0;
-    async function refresh(force = false) {
-        const request = ++sequence;
-        const state = await api(endpoint);
-        if (!node.isConnected || request !== sequence) return;
-        const serialized = JSON.stringify(state);
-        if (!force && (serialized === last || node.querySelector('[data-pilot-editor][open]'))) return;
-        last = serialized;
-        const pilot = state.pilot;
-        const customer = state.viewer === 'customer';
-        const post = async (action,body) => {
-            if (state.smart) await smartPost(endpoint+'/'+action,body);
-            else await api(endpoint+'/'+action,'POST',body);
-            await refresh(true);
-        };
-        if (!pilot) {
-            if (state.smart && health?.roadmap_stage < 6) {
-                node.replaceChildren(el('b',{},'Пилот'),txt('Пилот доступен в локальном режиме этапа 6.'));
-                return;
-            }
-            if (state.smart && state.deal_status === 'cancelled') {
-                node.replaceChildren(el('b',{},'Пилот'),txt('Назначение отменено.'));
-                return;
-            }
-            node.replaceChildren(el('b',{},'Пилот'), state.deal_status !== 'agreed' ?
-                txt('Пилот доступен после подтверждения условий обеими сторонами.') : customer ?
-                state.smart && state.payment_required && state.payment_status !== 'AUTHORIZED' ?
-                btn('Подтвердить тестовую авторизацию',wrap(async () => {
-                    await smartPost('/deals/'+state.deal_id+'/mock-authorize');
-                    await refresh(true);
-                }), 'primary') :
-                btn('Запустить пилот по версии '+state.terms_version,wrap(async () => {
-                    await post('start',{terms_version:state.terms_version});
-                }), 'primary') : txt('Ожидает запуска заказчиком.'));
-            if (state.smart && ['negotiation','agreed'].includes(state.deal_status)) {
-                const form = el('form',{class:'manualform'});
-                const read = recordFields(form,[['reason','Причина отмены',1200]],{});
-                attachPilotSubmit(form,'Отменить назначение',async () => {
-                    if (!window.confirm('Отменить назначение и освободить слот?')) return;
-                    await smartPost('/deals/'+state.deal_id+'/cancel-assignment',read());
-                    await refresh(true);
-                });
-                node.append(el('details',{class:'panel','data-pilot-editor':''},el('summary',{},'Отменить назначение'),form));
-            }
-            return;
-        }
-        const statuses = {in_progress:'В работе',review:'На приёмке',accepted:'Принят',rejected:'Отклонён',cancelled:'Отменён',
-            disputed:'Открыт спор',recovery_check:'Требуется согласие на восстановление'};
-        const current = pilot.submissions[0];
-        const working = pilot.status === 'in_progress';
-        const reviewing = pilot.status === 'review';
-        node.replaceChildren(el('header',{class:'pilot-panel-heading'},
-            el('h2',{},pilot.talent ? 'Пилот · Talent Track' : 'Пилот'),
-            el('p',{class:'report-meta'},statuses[pilot.status]+' · условия версии '+pilot.terms_version),
-            el('p',{},'Срок сдачи: '+new Date(pilot.due_at).toLocaleString('ru-RU'))));
-        if (working && pilot.overdue) node.append(txt('Срок сдачи истёк.'));
-        if (current) node.append(pilotSubmissionCard(current,pilot.terms.metrics));
-        if (working && !pilot.overdue && !customer) node.append(pilotSubmissionEditor(pilot,post));
-        if (reviewing && customer && current) node.append(pilotReviewEditor(current,post,pilot.terms.checkpoints));
-        if (state.smart && (working || reviewing)) node.append(disputeEditor(state,pilot,current,refresh));
-        if (state.smart && pilot.status === 'disputed') node.append(btn('Посмотреть спор',wrap(async () => {
-            const dispute = await api('/deals/'+state.deal_id+'/disputes');
-            const details = el('div',{},txt(dispute.details.explanation),txt(dispute.details.requested_action));
-            node.append(details);
-        })));
-        if (state.smart && state.deal_status === 'closed') node.append(txt('Сделка завершена.'));
-        if (state.smart && customer && state.deal_status === 'accepted' &&
-                (!state.payment_required || state.payment_status === 'CAPTURED')) {
-            node.append(btn('Завершить сделку',wrap(async () => {
-                if (!window.confirm('Завершить согласованную сделку в демо-режиме?')) return;
-                await smartPost('/deals/'+state.deal_id+'/close');
-                await refresh(true);
-            })));
-        }
-        if (state.smart && health?.roadmap_stage >= 7 && ['accepted','rejected'].includes(pilot.status))
-            node.append(feedbackEditor(state,pilot));
-        if (working || reviewing) node.append(btn('Отменить пилот',wrap(async () => {
-            if (window.confirm('Завершить пилот без приёмки?')) await post('cancel');
-        })));
-        if (pilot.submissions.length > 1) node.append(el('details',{},el('summary',{},'История сдачи'),
-            ...pilot.submissions.slice(1).map(submission => pilotSubmissionCard(submission,pilot.terms.metrics))));
-        for (const editor of node.querySelectorAll('[data-pilot-editor]')) {
-            editor.addEventListener('toggle',() => {
-                if (!editor.open && editor.isConnected) refresh().catch(showError);
-            });
-        }
-    }
-    return {node,refresh};
-}
-
-function pilotSubmissionEditor(pilot,post) {
-    const current = pilot.submissions[0];
-    const form = el('form',{class:'manualform'});
-    const summary = recordFields(form,[['summary','Что выполнено',1000]],{});
-    const readers = pilot.terms.metrics.map((metric,index) => {
-        const fieldset = el('fieldset',{class:'panel'},el('legend',{},metric.name),
-            txt('Цель: '+labels[metric.operator]+' '+metric.target+' '+metric.unit),
-            txt('Метод: '+metric.method+' · источник: '+metric.source));
-        const read = recordFields(fieldset,[
-            ['measured_value','Полученное значение','decimal'],
-            ['basis','Основание измерения',[null,'measured','simulated']],['evidence','Доказательство или описание проверки',1000]
-        ],{});
-        const file = el('input',{type:'file',accept:'.pdf,.txt,application/pdf,text/plain'});
-        fieldset.append(el('label',{class:'field'},'Файл доказательства (TXT или PDF, до 2 МиБ)',file));
-        form.append(fieldset);
-        return {file,read:() => ({metric_index:index,...read()})};
-    });
-    const fileConsent = el('input',{type:'checkbox'});
-    form.append(el('label',{class:'checkfield'},fileConsent,'Прикреплённые файлы содержат только синтетические данные.'));
-    attachPilotSubmit(form,'Отправить на приёмку',async () => {
-        const files = readers.map(reader => reader.file.files[0]);
-        const chosen = files.filter(Boolean);
-        if (chosen.length && !fileConsent.checked) throw Error('Подтвердите, что во вложениях только синтетические данные.');
-        if (chosen.reduce((total,file) => total+file.size,0)>5*1024*1024) throw Error('На одну сдачу можно приложить до 5 МиБ.');
-        const measurements = await Promise.all(readers.map(async (reader,index) => {
-            const result = reader.read();
-            const file = files[index];
-            if (!file) return result;
-            const extension = file.name.split('.').at(-1).toLowerCase();
-            if (!['pdf','txt'].includes(extension) || file.size>2*1024*1024 || !file.size)
-                throw Error('Выберите непустой TXT или PDF размером до 2 МиБ.');
-            return {...result,attachment:{
-                name:file.name,media_type:extension === 'pdf' ? 'application/pdf' : 'text/plain',
-                file_base64:await evidenceFileData(file),synthetic_ack:true,
-            }};
-        }));
-        await post('submit',{base_revision:current?.revision ?? 0,...summary(),measurements});
-    });
-    return el('details',{class:'panel','data-pilot-editor':''},el('summary',{},'Сдать результат'),form);
-}
-
-function disputeEditor(state,pilot,current,refresh) {
-    const form = el('form',{class:'manualform'});
-    const read = recordFields(form,[
-        ['reason_code','Причина',['scope','quality','deadline','payment','other']],
-        ['explanation','Объяснение',1200],['requested_action','Запрашиваемое решение',600],
-    ],{});
-    attachPilotSubmit(form,'Открыть спор',async () => {
-        await smartPost('/deals/'+state.deal_id+'/disputes',{...read(),pilot_id:pilot.id,
-            terms_version:pilot.terms_version,submission_id:current?.id || null});
-        await refresh(true);
-    });
-    return el('details',{class:'panel','data-pilot-editor':''},el('summary',{},'Открыть спор'),form);
-}
-
-function feedbackEditor(state,pilot) {
-    const container = el('details',{class:'panel','data-pilot-editor':''},el('summary',{},'Мой отзыв'));
-    const path = '/assignments/'+state.deal_id+'/feedback';
-    container.addEventListener('toggle',wrap(async () => {
-        if (!container.open || container.querySelector('form')) return;
-        const {versions} = await api(path);
-        const recent = versions[0];
-        const form = el('form',{class:'manualform'});
-        const read = recordFields(form,[
-            ['communication','Коммуникация, 1–5',[1,2,3,4,5]],
-            ...(state.viewer === 'customer' && pilot.status === 'accepted' ? [['quality','Качество, 1–5',[null,1,2,3,4,5]]] : []),
-            ['comment','Комментарий',1200],
-            ['visibility','Доступ',['private','moderation']],
-        ],recent || {});
-        if (recent?.decisions.length) {
-            const decision = recent.decisions[0];
-            form.append(txt((decision.decision === 'reject' ? 'Отклонено' : decision.decision === 'approve' ?
-                'Проверено' : 'На повторном рассмотрении')+' · '+decision.reason));
-            if (decision.decision === 'reject') {
-                const appeal = el('form',{class:'manualform'});
-                const reason = recordFields(appeal,[['reason','Основание апелляции',1200]],{});
-                attachPilotSubmit(appeal,'Подать апелляцию',async () => {
-                    await smartPost(path+'/'+state.viewer+'/'+recent.version+'/moderation',
-                        {...reason(),base_revision:decision.revision,decision:'appeal'});
-                    appeal.replaceChildren(txt('Апелляция зарегистрирована.'));
-                });
-                container.append(appeal);
-            }
-        }
-        attachPilotSubmit(form,'Сохранить отзыв',async () => {
-            const data = read();
-            const updated = await smartPost(path,{...data,communication:Number(data.communication),
-                quality:data.quality == null ? null : Number(data.quality),base_version:recent?.version || 0});
-            form.replaceChildren(txt('Сохранена редакция '+updated.version+'.'));
-        });
-        container.append(form);
-    }));
-    return container;
-}
-
-function pilotReviewEditor(submission,post,checkpoints) {
-    const form = el('form',{class:'manualform'});
-    const decisions = submission.eligible_for_acceptance ? [null,'accept','changes','reject'] : [null,'changes','reject'];
-    const read = recordFields(form,[
-        ['decision','Решение',decisions],['comment','Комментарий к решению',1000],
-        ['evidence_reviewed','Я проверил доказательства по согласованному методу','bool']
-    ],{});
-    const readJudgments = checkpoints ? recordFields(form,checkpoints.map(criterion =>
-        [criterion.criterion_id,criterion.name,[null,'pass','fail','not_measured','not_applicable']]),{}) : null;
-    attachPilotSubmit(form,'Сохранить решение',() => post('review',{submission_id:submission.id,...read(),
-        ...(readJudgments ? {criterion_judgments:readJudgments()} : {})}));
-    return el('details',{class:'panel','data-pilot-editor':''},el('summary',{},'Проверить и принять решение'),form);
-}
-
-function attachPilotSubmit(form,label,save) {
-    const submit = el('button',{type:'submit',class:'primary'},label);
-    form.append(submit);
-    form.addEventListener('submit',async event => {
-        event.preventDefault();
-        if (submit.disabled) return;
-        submit.disabled = true;
-        try { await save(); } catch (error) { showError(error); }
-        finally { submit.disabled = false; }
-    });
-}
-
-function pilotSubmissionCard(submission,metrics) {
-    const review = submission.review;
-    const decisions = {accept:'Принято',changes:'На доработку',reject:'Отклонено'};
-    const comparisons = {gte:'≥',lte:'≤',eq:'='};
-    return el('article',{class:'report-card pilot-report'},
-        reportHeading('pilot','Результаты пилота','Сдача '+submission.revision,'h3'),
-        el('p',{class:'report-lead'},submission.summary),
-        el('div',{class:'pilot-results'},...submission.results.map(result => {
-            const metric = metrics[result.metric_index];
-            const attachment = submission.attachments?.find(file => file.metric_index === result.metric_index);
-            return el('section',{class:'pilot-metric'},
-                el('h4',{},metric.name),
-                el('dl',{class:'pilot-values'},
-                    el('div',{},el('dt',{},'Результат'),el('dd',{},result.measured_value+' '+metric.unit)),
-                    el('div',{},el('dt',{},'Цель'),el('dd',{},comparisons[metric.operator]+' '+metric.target+' '+metric.unit))),
-                el('p',{class:'report-meta'},labels[result.basis]),
-                el('strong',{class:'pilot-comparison'},result.passed ? 'Условие выполнено' : 'Условие не выполнено'),
-                el('p',{class:'pilot-evidence'},result.evidence),
-                attachment ? el('a',{href:attachment.url},'Скачать доказательство: '+attachment.name) : null);
-        })),
-        review ? el('div',{class:'pilot-decision'},
-            el('strong',{},decisions[review.decision]), review.comment ? txt(review.comment) : null) : null);
-}
-
 function xpPanel(history) {
-    const names = {pilot_accepted:'Принятый пилот',kpi_confirmed:'Подтверждённые KPI'};
+    const names = {pilot_accepted:'Принятый пилот',kpi_confirmed:'Проверенный результат'};
     const breakdown = Object.entries(names).map(([kind,label]) => {
         const points = history.events.filter(event => event.kind === kind).reduce((sum,event) => sum + event.points,0);
         return el('div',{class:'profile-xp-row'},el('span',{},label),el('strong',{},points+' XP'),
@@ -1565,385 +776,58 @@ function xpPanel(history) {
             ...history.events.map(event => txt('+'+event.points+' XP · '+(names[event.kind] || event.kind)))) : null);
 }
 
-function projectBrief(chatId) {
-    const endpoint = '/chats/'+chatId+'/brief';
-    const node = el('section',{class:'report-card project-brief'});
-    let previous;
-    async function refresh() {
-        const brief = await api(endpoint);
-        const serialized = JSON.stringify(brief);
-        if (previous === serialized) return;
-        previous = serialized;
-        const passport = el('details',{},el('summary',{},'Все поля паспорта'),
-            readable(brief.passport, PASSPORT_FIELDS));
-        const diagnostic = brief.diagnostic?.length ? el('details',{},
-            el('summary',{},'Диагностика заказчика · '+brief.diagnostic.length+' сообщ.'),
-            el('div',{class:'diagnostic-transcript'},...brief.diagnostic.map(message =>
-                el('article',{},el('b',{},message.role === 'user' ? 'Заказчик' : 'BizAI'),el('p',{},message.text))))) : null;
-        const share = brief.diagnostic == null && me.role === 'customer' ? btn('Открыть доступ к диагностике',wrap(async () => {
-            if (!window.confirm(diagnosticConsent)) return;
-            await api(endpoint+'/diagnostic','POST');
-            await refresh();
-        })) : null;
-        const demo = brief.sandbox_url ? el('a',{class:'demo-link',href:brief.sandbox_url,target:'_blank',rel:'noopener'},
-            'Открыть демо в песочнице') : brief.can_create_sandbox ? [
-                sandboxButton('Подготовить демо по заявкам',brief.project_id,brief.version,{template:'acquisition_v1'}),
-                sandboxButton('Подготовить демо накладных',brief.project_id,brief.version),
-            ] : txt('Демо появится здесь после выдачи доступа заказчиком.');
-        const giveAccess = brief.sandbox_grant ? btn('Открыть доступ к демо',wrap(async () => {
-            if (!window.confirm('Открыть исполнителю доступ к песочнице на 24 часа? Проверьте, что загруженные данные подходят для демонстрации.')) return;
-            const grant = brief.sandbox_grant;
-            await api('/sandboxes/'+grant.id+'/grants','POST',{provider_id:grant.provider_id,hours:24});
-            await refresh();
-        })) : null;
-        const highlights = passportHighlights(brief.passport);
-        node.replaceChildren(...(highlights ? [highlights] : []),passport,
-            diagnostic || share || txt('Диагностика пока недоступна.'),el('div',{class:'row'},demo,giveAccess));
-    }
-    return {node,refresh};
+function orderSummary(passport, showProcess = true) {
+    const howToCheck = passport.success_check || passport.testable_hypotheses?.[0]?.test_method
+        || 'Сравним результат до и после на одном рабочем примере.';
+    return el('div', {class:'order-summary'},
+        showProcess && passport.process ? txt(passport.process) : null,
+        el('dl', {class:'facts'},
+            passport.pain ? [el('dt',{},'Что мешает'), el('dd',{},passport.pain)] : null,
+            passport.goal ? [el('dt',{},'Что должно измениться'), el('dd',{},passport.goal)] : null,
+            el('dt',{},'Как поймём, что стало лучше'), el('dd',{},howToCheck)));
 }
 
-const diagnosticConsent = 'Поделиться с этим исполнителем текстом диагностики заказчика и ответами BizAI? Переписка сохранится в общем чате. Проверьте, что в тексте нет конфиденциальных данных.';
-
-function passportDecision(passport) {
-    const decision = passport.decision;
-    if (!decision) return txt('Выбор гипотезы не зафиксирован.');
-    const chosen = (passport.hypotheses || []).find(h => h.id === decision.hypothesis_id);
-    return panel('Выбранная гипотеза',txt(chosen?.title || decision.hypothesis_id));
-}
-
-function passportHypotheses(passport) {
-    const hypotheses = (passport.hypotheses || []).filter(h => typeof h === 'object' && h !== null);
-    if (!hypotheses.length) return panel('Гипотезы',txt('Проверяемые гипотезы ещё не сформированы. Дополните черновик.'));
-    const fields = HYPOTHESIS_FIELDS.filter(([key]) => !['id','title','source_refs'].includes(key));
-    return panel('Гипотезы решения',txt('Варианты для проверки, не результаты и не рейтинг исполнителей.'),
-        ...hypotheses.map(h => el('details',{class:'panel'},
-            el('summary',{},h.id+' · '+h.title+(h.constraints_fit === 'conflict' ? ' — ограничение нарушено' : '')),
-            readable(h,fields),txt('Вероятность подтверждения: не оценена.'),
-            h.cost_rub == null ? txt('Стоимость гипотезы неизвестна.') : null,
-            h.duration_days == null ? txt('Срок гипотезы неизвестен.') : null,
-            ...(h.source_refs || []).map(ref => el('div',{class:'panel'},
-                txt(ref.company_id+' · публичная карточка, компетенции и доступность не проверены'),
-                txt(ref.relevance || 'Связь требует уточнения'),
-                el('a',{href:ref.url,target:'_blank',rel:'noopener noreferrer'},'Открыть источник карточки'))))),
-        passport.recommendation_reason ? txt('Рекомендация: '+(passport.recommendation_id ? passport.recommendation_id+' — ' : '')+passport.recommendation_reason) : null);
-}
-
-function smartPost(path, data) {
-    return api(path,'POST',data,crypto.randomUUID());
-}
-
-function smartMatching(project, endpoint, signal) {
-    const modes = {balanced:'Баланс',economy:'Экономия',urgent:'Срочность'};
-    const mode = el('select',{'aria-label':'Режим Smart Matching'},
-        ...Object.entries(modes).map(([value,label]) => el('option',{value},label)));
-    const output = el('div',{'aria-live':'polite'});
-    const prices = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2});
-    const states = {
-        READY:'Подбор готов', NEEDS_QUOTE:'Нужны актуальные котировки',
-        NO_ELIGIBLE:'Обязательные требования пока никто не прошёл', EXPIRED:'Срок подбора истёк',
-    };
-    const reasons = {
-        PROFILE_NOT_CURRENT:'неактуальный профиль', ACCESS_NOT_VERIFIED:'доступ не подтверждён',
-        REQUIRED_SKILL:'обязательный навык', REQUIRED_INTEGRATION:'интеграция', REQUIRED_SECURITY:'безопасность',
-        REQUIRED_OPERATIONS:'операционное требование', NEEDS_QUOTE:'нужна котировка', CURRENCY:'валюта',
-        BUDGET:'бюджет', DEADLINE:'срок', CAPACITY:'свободный слот',
-    };
-    const searchStates = {
-        SEARCHING:'Идёт поиск',ASSIGNED:'Исполнитель назначен',UNFULFILLED:'Окно поиска завершено',
-        NEEDS_CONSENT:'Для замены исполнителя требуется отдельное согласие',
-    };
-    const offerStates = {
-        PENDING:'Ожидает ответа',WON:'Принято',REFUSED:'Отклонено',EXPIRED:'Срок истёк',
-        STALE:'Версия устарела',CAPACITY_LOST:'Слот занят',LOST_RACE:'Выбран другой кандидат',
-    };
-    let dispatchPath = '';
-    let statusNode;
-    function status(search) {
-        const cancel = search.state === 'SEARCHING' ? btn('Остановить поиск',wrap(async () => {
-            if (!dispatchPath || !window.confirm('Остановить поиск и отозвать действующую оферту?')) return;
-            status(await smartPost(dispatchPath+'/cancel'));
-        })) : null;
-        const summary = search.reason === 'OWNER_CANCELLED' ? 'Поиск остановлен заказчиком' :
-            searchStates[search.state] || search.state;
-        statusNode.replaceChildren(...el('div',{},txt(summary),cancel,
-            ...search.offers.map(offer => txt(offerStates[offer.state] || offer.state))).childNodes);
-    }
-    const timer = health?.roadmap_stage >= 5 ? setInterval(async () => {
-        if (!dispatchPath || !statusNode?.isConnected || signal.aborted) return;
-        try {
-            const search = await api(dispatchPath);
-            if (!signal.aborted && statusNode.isConnected) status(search);
-        } catch { /* The next refresh retries. */ }
-    },4000) : null;
-    if (timer !== null) signal.addEventListener('abort',() => clearInterval(timer),{once:true});
-    function renderResult(result) {
-        if (!result.id || signal.aborted) return;
-        dispatchPath = '';
-        statusNode = el('div',{role:'status'});
-        const cards = result.top.map(candidate => el('article',{class:'panel'},
-            el('h4',{},candidate.name),
-            txt(prices.format(candidate.price_minor / 100)+' · '+candidate.duration_days+' дн.'),
-            txt('Оценка '+candidate.score+' из 100 · нейтральные значения для '+candidate.missing_count+' признаков')));
-        const counts = Object.entries(result.reasons).map(([reason,n]) => (reasons[reason] || reason)+' — '+n);
-        const controls = [];
-        if (result.state === 'READY' && health?.roadmap_stage >= 5) {
-            const input = el('textarea',{maxlength:600,rows:3,'aria-label':'Краткое описание для оферты'});
-            const label = el('label',{class:'field'},'Что можно сообщить исполнителю',input);
-            const windowMinutes = el('select',{'aria-label':'Окно поиска'},
-                ...[30,60,120].map(value => el('option',{value},value+' мин.')));
-            const search = btn('Разрешить последовательное приглашение',wrap(async () => {
-                if (!input.value.trim()) throw Error('Введите описание для оферты.');
-                const minutes = Number(windowMinutes.value);
-                if (!window.confirm('Показать это описание одному исполнителю за попытку? Окно поиска — '+minutes+' мин.')) return;
-                search.disabled = true;
-                try {
-                    const path = '/match-runs/'+result.id+'/dispatch';
-                    status(await smartPost(path,{passport_version:result.project_version,scope:input.value,
-                        consent:true,search_until:new Date(Date.now()+minutes*60000).toISOString()}));
-                    dispatchPath = path;
-                } catch (error) {
-                    search.disabled = false;
-                    throw error;
-                }
-            }),'primary');
-            controls.push(label,el('label',{class:'field'},'Окно поиска',windowMinutes),search);
-            const path = '/match-runs/'+result.id+'/dispatch';
-            api(path).then(existing => {
-                if (statusNode.isConnected && !signal.aborted) {
-                    search.disabled = true;
-                    status(existing);
-                    dispatchPath = path;
-                }
-            }).catch(error => { if (error.status !== 404) showError(error); });
-        }
-        output.replaceChildren(el('h3',{},states[result.state] || result.state),
-            txt('Допущено '+result.eligible_count+' · актуально до '+new Date(result.valid_until).toLocaleString('ru-RU')),
-            ...cards, ...(counts.length ? [el('details',{},el('summary',{},'Причины исключения'),...counts.map(txt))] : []),
-            ...controls,statusNode);
-    }
-    const match = btn('Подобрать исполнителей',wrap(async () => {
-        match.disabled = true;
-        try {
-            renderResult(await smartPost(endpoint+'/matches',{pipeline:'smart',passport_version:project.version,
-                mix:Object.fromEntries(Object.keys(modes).map(name => [name, Number(name === mode.value)]))}));
-        } finally { match.disabled = false; }
-    }),'primary');
-    match.setAttribute('data-project-next','');
-    api(endpoint+'/matches').then(renderResult).catch(error => { if (error.status !== 404) showError(error); });
-    return panel('Smart Matching',txt('Лимит '+prices.format(project.passport.budget_rub)+' · '+project.passport.deadline_days+' дн.'),
-        el('div',{class:'row'},mode,match),output);
-}
-
-function smartOfferPanel() {
-    const content = el('div',{'aria-live':'polite'},txt('Загружаем предложения…'));
-    const node = panel('Оферты Smart Matching',content,btn('Обновить оферты',wrap(refresh)));
-    let previous;
-    async function refresh() {
-        const {items} = await api('/provider/offers?pending=true');
-        const pending = items.filter(offer => offer.state === 'PENDING');
-        const serialized = JSON.stringify(pending);
-        if (previous === serialized) return;
-        previous = serialized;
-        content.replaceChildren(...(pending.length ? pending.map(offer => {
-            const settlement = new Intl.NumberFormat('ru-RU',{style:'currency',currency:offer.currency});
-            async function decide(action) {
-                const state = await smartPost('/offers/'+offer.id+'/'+action,
-                    {offer_version:offer.version,quote_version:offer.quote_version});
-                if (state.chat_id) await openChat(state.chat_id);
-                else await refresh();
-            }
-            return el('article',{class:'panel'},txt(offer.scope),
-                txt(settlement.format(offer.price_minor / 100)+' · '+offer.duration_days+' дн.'),
-                txt('Ответ до '+new Date(offer.expires_at).toLocaleString('ru-RU')),
-                el('div',{class:'row'},
-                    btn('Принять оферту',wrap(() => decide('accept')),'primary'),
-                    btn('Отклонить',wrap(() => decide('decline')))));
-        }) : [txt('Нет оферт, ожидающих ответа.')]));
-    }
-    async function pollOffers() {
-        if (!node.isConnected) return;
-        try { await refresh(); } catch { /* The next refresh retries. */ }
-        if (node.isConnected) setTimeout(pollOffers,3000);
-    }
-    setTimeout(pollOffers,0);
-    return node;
-}
-
-function disputeQueuePanel() {
-    const content = el('div',{'aria-live':'polite'});
-    const node = panel('Споры на рассмотрении',content,btn('Обновить споры',wrap(refresh)));
-    async function refresh() {
-        const {items} = await api('/dispute-queue');
-        content.replaceChildren(...(items.length ? items.map(item => {
-            const path = '/deals/'+item.assignment_id+'/disputes';
-            const ticket = el('section',{class:'panel'});
-            const load = btn('Открыть спор',wrap(async () => {
-                const dispute = await api(path);
-                const form = el('form',{class:'manualform'});
-                const read = recordFields(form,[
-                    ['decision','Решение',['resume','recovery_check']],['reason','Основание решения',1200],
-                ],{});
-                attachPilotSubmit(form,'Записать решение',async () => {
-                    await smartPost(path+'/resolve',read());
-                    await refresh();
-                });
-                ticket.replaceChildren(txt(dispute.details.explanation),txt(dispute.details.requested_action),form);
-            }));
-            ticket.append(txt((labels[item.reason_code] || item.reason_code)+' · '+
-                new Date(item.opened_at).toLocaleString('ru-RU')),load);
-            return ticket;
-        }) : [txt('Открытых споров нет.')]));
-    }
-    refresh().catch(showError);
-    return node;
-}
-
-function passportHighlights(passport) {
-    const highlights = [['pain','Проблема'], ['goal','Цель']].filter(([key]) => passport?.[key]);
-    return highlights.length ? el('dl',{class:'passport-highlights'},...highlights.map(([key,label]) =>
-        el('div',{},el('dt',{},label),el('dd',{},passport[key])))) : null;
-}
-
-function passportContent(open, ...content) {
-    const summary = el('summary',{},open ? 'Свернуть паспорт' : 'Открыть паспорт');
-    const disclosure = el('details',{class:'passport-content',...(open ? {open:''} : {})},summary,
-        el('div',{class:'passport-body'},...content));
-    disclosure.addEventListener('toggle',() => {
-        summary.textContent = disclosure.open ? 'Свернуть паспорт' : 'Открыть паспорт';
-    });
-    return disclosure;
-}
-
-function passportProgress(sections) {
-    const values = Object.values(sections || {});
-    const complete = values.filter(Boolean).length;
-    const percent = Math.round(100 * complete / (values.length || 1));
-    return el('div',{class:'passport-progress'+(percent === 100 ? ' complete' : '')},
-        el('div',{class:'passport-progress-heading'},el('h2',{},'Паспорт проекта'),el('strong',{},percent+'%')),
-        el('progress',{value:percent,max:100,'aria-label':'Заполненность паспорта',
-            'aria-valuetext':complete+' из '+values.length+' разделов'}));
-}
-
-function projectCard(project, context, editor, signal, open) {
+async function loadOrder(project, target, signal) {
     const endpoint = '/projects/'+project.id;
-    const draft = project.status === 'draft';
-    const details = el('details', {}, el('summary', {}, 'Все поля паспорта'),
-        readable(project.passport, PASSPORT_FIELDS.filter(([key]) => key !== 'hypotheses')),
-        draftSources(context, PASSPORT_FIELDS),
-        project.passport.baseline == null ? txt('Исходные показатели: не установлены.') : null,
-        project.passport.budget_rub == null ? txt('Бюджет: не установлен.') : null,
-        project.passport.deadline_days == null ? txt('Срок: не установлен.') : null);
-    const lead = passportHighlights(project.passport);
-    const confirmationError = el('p',{class:'error',role:'alert'});
-    confirmationError.hidden = true;
-    const gaps = project.confirmation_gaps || [];
-    const conflict = Object.keys(context.conflicts || {}).length > 0;
-    const guidance = draft && (gaps.length || conflict) ? el('div',{class:'passport-guidance'},
-        gaps.length ? el('details',{},el('summary',{},'Что осталось заполнить'),
-            el('ul',{},...gaps.map(gap => el('li',{},gap)))) : null,
-        gaps.includes('компетенции') ? txt('Укажите, что исполнитель должен уметь. Например, работать с 1С или настраивать рекламу.') : null,
-        conflict ? txt('Уточните расхождения и сохраните паспорт вручную.') : null) : null;
-    const selection = el('select',{'aria-label':'Выберите гипотезу для пилота'},
-        el('option',{value:''},'Выберите гипотезу'),
-        ...(project.passport.hypotheses || []).filter(h => h && typeof h === 'object').map(h =>
-            el('option',{value:h.id,...(h.constraints_fit === 'conflict' ? {disabled:''} : {})},h.id+' · '+h.title)));
-    const acknowledgement = el('input',{type:'checkbox'});
-    let confirming = false;
-    const updateConfirm = () => {
-        confirm.disabled = Boolean(gaps.length || conflict || !selection.value || !acknowledgement.checked || confirming);
-    };
-    const confirm = btn('Подтвердить задачу', async () => {
-        if (confirm.disabled) return;
-        confirming = true;
-        updateConfirm();
-        confirmationError.hidden = true;
-        try {
-            await api(endpoint+'/confirm?version='+project.version, 'POST', {
-                hypothesis_id:selection.value, acknowledged:true
-            });
-            await render({showProjectNext:true});
-        } catch (error) {
-            confirmationError.textContent = error.message;
-            confirmationError.hidden = false;
-        } finally {
-            confirming = false;
-            updateConfirm();
-        }
-    }, 'primary');
-    selection.addEventListener('change',updateConfirm);
-    acknowledgement.addEventListener('change',updateConfirm);
-    updateConfirm();
-    const choice = draft ? panel('Подтверждение паспорта',
-        el('label',{class:'field'},'Гипотеза для пилота',selection),
-        el('label',{class:'checkfield'},acknowledgement,'Я проверил факты, ограничения и критерии приёмки.')) : passportDecision(project.passport);
-    const revise = btn('Изменить паспорт', wrap(async () => {
-        if (!window.confirm('После изменения паспорт нужно подтвердить снова, чтобы продолжить подбор.')) return;
-        await api(endpoint+'/revise', 'POST', {version:project.version});
-        await render({showInspector:true});
-    }));
-    const priority = el('select', {'aria-label':'Приоритет подбора'},
-        ...Object.entries({balanced:'Баланс',price:'Цена',experience:'Опыт',speed:'Скорость'})
-            .map(([value,label]) => el('option',{value},label)));
-    const matchResults = el('div');
-    matchResults.hidden = true;
-    let updateCards;
-    let loadingDeals = false;
-    const dealPoll = draft || project.smart_matching ? null : setInterval(async () => {
-        if (!matchResults.isConnected || !updateCards || loadingDeals) return;
-        loadingDeals = true;
-        try {
-            const entries = await api('/deals');
-            if (!signal.aborted) updateCards(entries);
-        } catch { /* The next refresh retries. */ }
-        finally { loadingDeals = false; }
-    }, 4000);
-    if (dealPoll != null) signal.addEventListener('abort',() => clearInterval(dealPoll),{once:true});
-    const match = btn('Подобрать исполнителей', wrap(async () => {
-        match.disabled = true;
-        const selected = priority.value;
-        try {
-            const [result, entries] = await Promise.all([
-                api(endpoint+'/matches','POST',{priority:selected,version:project.version}),api('/deals'),
-            ]);
-            const cards = result.top.map(candidate => matchCard(candidate, () => {
-                if (!window.confirm(diagnosticConsent)) return;
-                return api('/deals','POST',{project_id:project.id, provider_id:candidate.id,
-                    version:result.project_version, priority:selected, share_diagnostic:true});
-            }));
-            updateCards = entries => {
-                const byProvider = new Map(entries.filter(deal => deal.project_id === project.id)
-                    .map(deal => [deal.provider_id,deal]));
-                cards.forEach((card,index) => card.setDeal(byProvider.get(result.top[index].id)));
-            };
-            updateCards(entries);
-            const view = el('section',{class:'report-card match-results'},reportHeading('matching','Подходящие исполнители','', 'h3'),
-                cards.length ? el('div',{class:'match-grid'},...cards.map(card=>card.node)) :
-                    txt('Нет исполнителей, прошедших обязательные условия.'),
-                result.needs_clarification.length ? el('details',{},el('summary',{},'Нужно уточнить'),
-                    el('div',{class:'match-grid'},...result.needs_clarification.map(candidate => matchCard(candidate).node))) : null,
-                result.excluded ? txt('Исключено по обязательным условиям: '+result.excluded) : null,
-                result.registry_candidates.length ? panel('Упоминания в региональном реестре',
-                    txt('Карточки из источников. Условия работы, доступность и цены неизвестны.'),
-                    ...result.registry_candidates.map(registryCard)) : null);
-            matchResults.replaceChildren(view);
-            matchResults.hidden = false;
-            matchResults.scrollIntoView({block:'nearest'});
-        } finally {
-            match.disabled = false;
-        }
-    }), 'primary');
-    match.setAttribute('data-project-next','');
-    const state = draft ? (gaps.length || conflict ? 'Черновик' : 'Готов к подтверждению') : 'Подтверждён';
-    return el('section',{class:'passport-card passport-report'},
-        passportProgress(project.passport_sections),
-        passportContent(open,
-            el('p',{class:'passport-state'},state),lead,guidance,editor,details,
-            passportHypotheses(project.passport),choice,confirmationError,
-            el('div',{class:'row'},draft ? confirm : project.smart_matching ? revise : [priority,match,revise]),
-            !draft && project.smart_matching && health?.roadmap_stage >= 4 ? smartMatching(project,endpoint,signal) : matchResults,
-            draft || project.smart_matching ? null : publicationControls(project),
-            draft ? null : invoicePilotControls(project,context)));
+    const reload = () => loadOrder(project, target, signal);
+    try {
+        const result = await api(endpoint+'/recommendation');
+        if (signal.aborted) return;
+        const {candidate, deal} = result;
+        const status = deal?.chat_id ? 'Исполнитель принял заказ'
+            : deal?.status === 'invited' ? 'Заказ отправлен. Ждём ответа исполнителя.' : null;
+        const origin = renderVersion;
+        if (deal?.status === 'invited') watchAcceptedDeal(deal, origin, reload);
+        const sendOrder = btn(result.closed_offers?.length ? 'Отправить другому исполнителю' : 'Отправить заказ',
+            wrap(async () => {
+                if (!await checkBrowserAccount() || signal.aborted) return;
+                sendOrder.disabled = true;
+                try {
+                    const order = await api(endpoint+'/request-offer','POST',{version:project.version});
+                    if (order.chat_id && !signal.aborted) {
+                        await refresh();
+                        if (!signal.aborted) await openChat(order.chat_id);
+                    } else await reload();
+                } catch (error) {
+                    await reload();
+                    throw error;
+                } finally { sendOrder.disabled = false; }
+            }), 'primary');
+        target.replaceChildren(el('section', {class:'report-card order-card'},
+            el('h2',{},'Ваш заказ'), orderSummary(project.passport),
+            result.closed_offers?.length ? txt('Предыдущий исполнитель отказался от заказа.') : null,
+            candidate && (result.can_request || deal) ? txt('Исполнитель · '+candidate.name) : null,
+            status ? el('p',{role:'status'},status) : null,
+            !candidate || (!result.can_request && !deal) ? txt(result.reason || 'Продолжите разговор с BizAI, чтобы уточнить заказ.') : null,
+            result.can_request ? sendOrder : null,
+            deal?.chat_id ? btn('Открыть общий чат',wrap(async () => {
+                await refresh();
+                await openChat(deal.chat_id);
+            }),'primary') : null));
+    } catch (error) {
+        if (!signal.aborted) target.replaceChildren(txt('Не удалось загрузить заказ: '+error.message),
+            btn('Повторить',wrap(reload)));
+    }
 }
 
 function invoicePilotControls(project, context) {
@@ -1953,19 +837,6 @@ function invoicePilotControls(project, context) {
         el('div',{class:'row'},
             sandboxButton('Песочница накладных',project.id,project.version,config || {template:'text_invoice_v1'}),
             sandboxButton('Демо по заявкам',project.id,project.version,{template:'acquisition_v1'})));
-}
-
-function sandboxButton(label,projectId,version,config) {
-    const create = btn(label,wrap(async () => {
-        create.disabled = true;
-        try {
-            const result = await api('/projects/'+projectId+'/sandbox','POST',{
-                project_version:version,...(config ? {config} : {})
-            });
-            location.assign(result.url);
-        } finally { create.disabled = false; }
-    }));
-    return create;
 }
 
 function sharedTask(card) {
@@ -1978,7 +849,7 @@ function sharedTask(card) {
     ];
 }
 
-function publicationControls(project) {
+function publicationControls(project, reloadDetails) {
     const endpoint = '/projects/'+project.id;
     if (project.publication) {
         const card = project.publication;
@@ -1986,29 +857,18 @@ function publicationControls(project) {
             btn('Снять с публикации',wrap(async () => {
                 if (!window.confirm('Снять задачу и отменить ожидающие отклики?')) return;
                 await api(endpoint+'/unpublish','POST',{version:card.version,publication_id:card.publication_id});
-                await render();
+                await reloadDetails();
             })));
     }
-    const title = el('input',{required:'',maxlength:'120'});
-    const summary = el('textarea',{required:'',maxlength:'1200'});
-    const submit = el('button',{type:'submit',class:'primary'},'Опубликовать задачу');
-    const form = el('form',{class:'manualform'},
-        el('label',{class:'field'},'Название для исполнителей',title),
-        el('label',{class:'field'},'Краткое описание для исполнителей',summary),
-        submit);
-    form.addEventListener('submit',async event => {
-        event.preventDefault();
-        if (submit.disabled) return;
-        submit.disabled = true;
-        try {
-            await api(endpoint+'/publish','POST',{title:title.value,summary:summary.value,version:project.version});
-            await render();
-        } catch (error) { showError(error); }
-        finally { submit.disabled = false; }
-    });
+    const {process, pain, goal} = project.passport;
+    const title = (goal || process || 'Задача').slice(0,120);
+    const summary = [process,pain,goal].filter(Boolean).join('\n').slice(0,1200) || title;
     return el('details',{class:'panel'},el('summary',{},'Опубликовать для исполнителей'),
-        txt('В ленте появятся название, описание и указанные ниже поля. Используйте синтетические данные.'),
-        ...sharedTask(project.passport), form);
+        el('b',{},title), txt(summary), ...sharedTask(project.passport),
+        btn('Опубликовать задачу',wrap(async () => {
+            await api(endpoint+'/publish','POST',{title,summary,version:project.version});
+            await reloadDetails();
+        }),'primary'));
 }
 
 function opportunitiesPanel() {
@@ -2039,12 +899,6 @@ function initialsAvatar(name) {
         name.trim().split(/\s+/).slice(0,2).map(word=>word[0] || '').join('').toUpperCase() || '•');
 }
 
-function matchRange(low, high) {
-    return el('div',{class:'match-chart'},
-        el('div',{class:'match-score'},el('span',{},'Соответствие'),el('strong',{},low+'–'+high+' / 100')),
-        el('div',{class:'match-range','aria-hidden':'true'},el('progress',{max:100,value:high}),el('progress',{max:100,value:low})));
-}
-
 function opportunityCard(card) {
     const labels = {applied:'Отклик отправлен',invited:'Получено приглашение',negotiation:'Общий чат открыт'};
     const actions = el('div',{class:'match-actions','aria-live':'polite'});
@@ -2055,10 +909,12 @@ function opportunityCard(card) {
     else if (state) actions.append(el('span',{class:'match-status'},labels[state] || 'Заказ в работе'));
     else if (!card.unknown.length) {
         const apply = btn('Откликнуться',wrap(async () => {
+            const origin = renderVersion;
             apply.disabled = true;
             try {
-                await api('/opportunities/'+card.project_id+'/apply','POST',
+                const deal = await api('/opportunities/'+card.project_id+'/apply','POST',
                     {version:card.version,publication_id:card.publication_id});
+                watchAcceptedDeal(deal, origin);
                 actions.replaceChildren(el('span',{class:'match-status'},labels.applied));
                 await refresh();
             } finally { apply.disabled = false; }
@@ -2076,9 +932,8 @@ function opportunityCard(card) {
             el('div',{},el('dt',{},'Срок'),el('dd',{},card.deadline_days == null ? 'Не указан' : card.deadline_days+' дн.'))),
         card.skills?.length ? el('ul',{class:'profile-chips','aria-label':'Требуемые навыки'},
             ...card.skills.map(skill=>el('li',{},skill))) : null,
-        el('footer',{class:'opportunity-footer'},matchRange(card.score,card.score_max),
-            card.unknown.length ? el('details',{},el('summary',{},'Что уточнить'),
-                el('ul',{},...card.unknown.map(item=>el('li',{},item)))) : null,
+        el('footer',{class:'opportunity-footer'},
+            card.unknown.length ? txt('Условия заказа уточняются.') : null,
             actions));
 }
 
@@ -2087,14 +942,16 @@ function isIncomingDeal(deal) {
         deal.status === 'applied' && deal.customer_id === me.id && me.role === 'customer';
 }
 
-function dealCard(deal) {
+function dealCard(deal, onChanged) {
     const incoming = isIncomingDeal(deal);
     const pending = ['invited','applied'].includes(deal.status);
     const application = deal.status === 'applied' || !!deal.terms.publication;
+    const order = !!deal.terms.order_intake;
     const sender = application ? deal.provider_id : deal.customer_id;
     const task = deal.terms.publication || deal.terms.passport || {};
     const direction = (sender === me.id ? 'Исходящий' : 'Входящий') + ' отклик';
-    const kind = application ? direction : (sender === me.id ? 'Исходящее' : 'Входящее') + ' приглашение';
+    const kind = application ? direction : order ? (sender === me.id ? 'Отправленный заказ' : 'Входящий заказ')
+        : (sender === me.id ? 'Исходящее' : 'Входящее') + ' приглашение';
     const statuses = {negotiation:'Общий чат открыт',agreed:'Условия согласованы',
         in_progress:'Пилот в работе',review:'Пилот на проверке',accepted:'Пилот принят',
         rejected:'Пилот отклонён',cancelled:'Отменено',declined:'Отклонено'};
@@ -2103,7 +960,8 @@ function dealCard(deal) {
     const tone = incoming ? 'attention' : pending ? 'waiting' :
         ['declined','cancelled','rejected'].includes(deal.status) ? 'closed' : 'active';
     const name = deal.counterparty_name || (me.id === deal.customer_id ? deal.terms.provider_name : null);
-    const title = task.title || (task.industry ? 'Задача · '+task.industry : 'Проект '+deal.project_id.slice(0,8));
+    const title = order ? task.process || 'Заказ'
+        : task.title || (task.industry ? 'Задача · '+task.industry : 'Проект '+deal.project_id.slice(0,8));
     const description = task.summary || task.goal;
     const budget = task.budget_rub === 0 ? 'Бесплатный пилот' : task.budget_rub == null ? 'Не указан' :
         new Intl.NumberFormat('ru-RU').format(task.budget_rub)+' ₽';
@@ -2117,241 +975,42 @@ function dealCard(deal) {
         buttons.forEach(button => {button.disabled = true;});
         try {
             const result = await api('/deals/'+deal.id+'/'+action,'POST',consent);
-            await refresh();
-            if (action === 'accept') await openChat(result.chat_id);
-            else await render();
+            if (action === 'accept') {
+                await refresh();
+                await openChat(result.chat_id);
+            } else {
+                refreshVersion++;
+                deals = deals.map(item => item.id === deal.id ? {...item, ...result} : item);
+                onChanged();
+            }
         } finally {
             responding = false;
             buttons.forEach(button => {button.disabled = false;});
         }
     }
     if (pending && incoming) actions.append(
-        btn(application ? 'Принять отклик' : 'Принять приглашение',wrap(() => respond('accept')),'primary'),
-        btn('Отклонить',wrap(() => respond('decline'))));
+        btn(order ? 'Принять заказ' : application ? 'Принять отклик' : 'Принять приглашение',wrap(() => respond('accept')),'primary'),
+        btn(order ? 'Отказаться' : 'Отклонить',wrap(() => respond('decline'))));
     if (pending && sender === me.id) actions.append(
-        btn(application ? 'Отозвать отклик' : 'Отозвать приглашение',wrap(() => respond('cancel'))));
+        btn(order ? 'Отозвать заказ' : application ? 'Отозвать отклик' : 'Отозвать приглашение',wrap(() => respond('cancel'))));
     if (deal.chat_id) actions.append(btn('Открыть чат',wrap(() => openChat(deal.chat_id)),'primary'));
     return el('article',{class:'deal-card','data-tone':tone},
         el('header',{class:'deal-card-top'},initialsAvatar(name || task.industry || title),
             el('div',{class:'deal-card-title'},el('small',{},kind),el('h3',{},title),
                 name ? el('small',{},(me.id === deal.customer_id ? 'Исполнитель · ' : 'Заказчик · ')+name) : null),
             el('span',{class:'deal-badge'},status)),
-        description ? el('details',{class:'deal-description'},el('summary',{},'Описание задачи'),txt(description)) : null,
-        el('dl',{class:'deal-facts'},
-            el('div',{},el('dt',{},'Бюджет пилота'),el('dd',{},budget)),
-            el('div',{},el('dt',{},'Срок'),el('dd',{},task.deadline_days == null ? 'Не указан' : task.deadline_days+' дн.')),
-            task.title && task.industry ? el('div',{},el('dt',{},'Отрасль'),el('dd',{},task.industry)) : null),
-        task.skills?.length ? el('ul',{class:'profile-chips','aria-label':'Требуемые навыки'},
+        order ? orderSummary(task, false) : description ? el('details',{class:'deal-description'},
+            el('summary',{},'Описание задачи'),txt(description)) : null,
+        !order || task.budget_rub != null || task.deadline_days != null ? el('dl',{class:'deal-facts'},
+            !order || task.budget_rub != null ? el('div',{},el('dt',{},'Бюджет пилота'),el('dd',{},budget)) : null,
+            !order || task.deadline_days != null ? el('div',{},el('dt',{},'Срок'),
+                el('dd',{},task.deadline_days == null ? 'Не указан' : task.deadline_days+' дн.')) : null,
+            task.title && task.industry ? el('div',{},el('dt',{},'Отрасль'),el('dd',{},task.industry)) : null) : null,
+        !order && task.skills?.length ? el('ul',{class:'profile-chips','aria-label':'Требуемые навыки'},
             ...task.skills.map(skill=>el('li',{},skill))) : null,
         actions);
 }
 
-function matchCard(candidate, invite) {
-    const criteria = {T:'Компетенции',D:'Отрасль',E:'Проверенные кейсы',R:'Репутация',
-        C:'Полнота условий',B:'Цена пилота',A:'Срок завершения'};
-    const explanation = el('details',{},el('summary',{},'Критерии подбора'),
-        ...Object.entries(candidate.criteria).map(([key,value]) => el('div',{class:'match-metric'},
-            el('span',{},criteria[key]),value == null ? el('small',{},'Нет данных') :
-                el('meter',{min:0,max:100,value,'aria-label':criteria[key]},Math.round(value)+'/100'))),
-        ...Object.entries(candidate.filters).map(([key,value]) =>
-            txt(key+': '+({pass:'соответствует по заявленным данным',unknown:'нужно уточнить',fail:'не соответствует'}[value]))));
-    const days = value => value == null ? 'неизвестно' : value+' дн.';
-    const price = value => value == null ? 'Не указана' : new Intl.NumberFormat('ru-RU').format(value)+' ₽';
-    const actions = el('div',{class:'match-actions','aria-live':'polite'});
-    let activeDeal, busy = false;
-    function renderActions() {
-        const status = activeDeal?.status;
-        const label = {invited:'Приглашение отправлено',applied:'Получен отклик',declined:'Приглашение отклонено',cancelled:'Приглашение отозвано'};
-        if (activeDeal?.chat_id) {
-            actions.replaceChildren(btn('Открыть общий чат',wrap(async () => {
-                await refresh();
-                await openChat(activeDeal.chat_id);
-            }),'primary'));
-            return;
-        }
-        const action = invite && !['invited','applied'].includes(status) ? btn('Пригласить',wrap(async () => {
-            if (busy) return;
-            busy = true;
-            action.disabled = true;
-            try {
-                const deal = await invite();
-                if (deal) setDeal(deal);
-            } finally { busy = false; action.disabled = false; }
-        }),'primary') : null;
-        if (action) action.disabled = busy;
-        actions.replaceChildren(...[
-            label[status] ? el('span',{class:'match-status'},label[status]) : null,
-            action,
-        ].filter(Boolean));
-    }
-    function setDeal(deal) {
-        if (activeDeal?.status === deal?.status && activeDeal?.chat_id === deal?.chat_id) return;
-        activeDeal = deal;
-        renderActions();
-    }
-    const node = el('article',{class:'match-card'},
-        el('div',{class:'match-heading'},initialsAvatar(candidate.name),
-            el('h3',{},candidate.name)),
-        matchRange(candidate.score,candidate.score_max),
-        el('dl',{class:'match-facts'},
-            el('div',{},el('dt',{},'Пилот от'),el('dd',{},price(candidate.price_min_rub))),
-            el('div',{},el('dt',{},'Старт через'),el('dd',{},days(candidate.available_days)))),
-        candidate.unknown.length ? txt('Уточнить: '+candidate.unknown.join(', ')) : null,
-        Object.keys(candidate.evidence_levels || {}).length
-            ? txt('Проверено экспертом: '+Object.entries(candidate.evidence_levels).map(([skill,level]) => skill+' · E'+level).join(', ')) : null,
-        candidate.pilot_outcomes && (candidate.pilot_outcomes.accepted || candidate.pilot_outcomes.rejected)
-            ? txt('Пилоты: принято '+candidate.pilot_outcomes.accepted+', отклонено '+candidate.pilot_outcomes.rejected) : null,
-        explanation, actions);
-    renderActions();
-    return {node,setDeal};
-}
-
-function registryCard(card) {
-    return el('details',{class:'panel'},el('summary',{},card.name+' · '+card.id),
-        card.region ? txt(card.region) : null, card.specialization ? txt(card.specialization) : null,
-        card.description ? txt(card.description) : null, card.services ? txt(card.services) : null,
-        card.mentioned_topics.length ? txt('Упоминания: '+card.mentioned_topics.join(', ')) : null,
-        card.source_files.length ? txt('Файлы источников: '+card.source_files.join(', ')) : null,
-        el('ul',{},...card.sources.map((url,index) =>
-            el('li',{},el('a',{href:url,target:'_blank',rel:'noopener noreferrer'},'Открыть источник '+(index+1))))));
-}
-
-function registrySearch() {
-    const input = el('input',{type:'search',maxlength:'120',placeholder:'Название, ИНН или технология'});
-    const form = el('form',{class:'manualform'},el('label',{class:'field'},'Поиск по реестру',input),
-        el('button',{type:'submit'},'Найти'));
-    const output = el('div',{class:'entry-list'});
-    async function load(query,offset) {
-        const result = await api('/registry?q='+encodeURIComponent(query)+'&offset='+offset);
-        output.replaceChildren(txt('Найдено исходных записей: '+result.total),...result.items.map(registryCard));
-        if (offset > 0) output.append(btn('Назад',wrap(() => load(query,offset-20))));
-        if (offset+result.items.length < result.total) output.append(btn('Дальше',wrap(() => load(query,offset+20))));
-    }
-    form.addEventListener('submit',async event => {
-        event.preventDefault();
-        try { await load(input.value,0); } catch (error) { showError(error); }
-    });
-    return el('details',{class:'panel'},el('summary',{},'Региональный реестр'),
-        txt('Публичные записи для изучения. Согласие на работу и коммерческие условия неизвестны.'),form,output);
-}
-
-function draftSources(context, fields) {
-    const sourceLabels = {manual:'Введено пользователем', ai_draft:'Черновик AI', legacy:'Источник неизвестен'};
-    const sources = context.field_sources || {};
-    const conflicts = context.conflicts || {};
-    const details = el('details', {}, el('summary', {}, 'Источники полей'));
-    const list = el('ul');
-    for (const [field, label] of fields) {
-        if (sources[field]) list.append(el('li', {}, label+' — '+(sourceLabels[sources[field]] || sourceLabels.legacy)));
-    }
-    details.append(list.children.length ? list : txt('Источники ещё не записаны.'));
-    const disputed = fields.filter(([field]) => Object.hasOwn(conflicts, field));
-    if (!disputed.length) return details;
-    return [
-        details,
-        panel('Требуется уточнение',
-            txt('Проверьте предложения AI и сохраните нужные значения в ручной форме.'),
-            ...disputed.map(([field, label]) => {
-                const value = conflicts[field];
-                return el('div', {}, txt(label+' — предложение AI'),
-                    value == null || value === '' || Array.isArray(value) && !value.length
-                        ? txt('Очистить поле') : displayValue(value, fields.find(([key]) => key === field)?.[2]));
-            }))
-    ];
-}
-function displayValue(value, kind) {
-    if (kind?.fields) return el('div', {class:'entry-list'}, value.map(entry =>
-        el('div', {class:'panel'}, typeof entry === 'string' ? txt('Предложение v2.1: '+entry) : readable(entry,kind.fields))));
-    if (Array.isArray(value)) return value.join(' · ');
-    if (typeof value === 'boolean') return value ? 'Да' : 'Нет';
-    return typeof value === 'string' && Object.hasOwn(labels,value) ? labels[value] : String(value);
-}
-
-function readable(data, fields) {
-    const items = fields.filter(([key]) => data?.[key] != null && data[key] !== '' &&
-        (!Array.isArray(data[key]) || data[key].length));
-    return items.length ? el('dl',{class:'facts'}, ...items.flatMap(([key,label,kind]) => [
-        el('dt',{},label.replace(/ [(]по.*[)]$/,'')), el('dd',{},displayValue(data[key],kind))
-    ])) : txt('Пока нет данных.');
-}
-
-function recordFields(container, fields, data) {
-    const entries = fields.map(([key,label,kind], index) => {
-        if (kind?.fields) return [key, recordList(container,label,kind,data[key] || [])];
-        const node = Array.isArray(kind) ? el('select', {}, ...kind.map(option =>
-            el('option',{value:option ?? ''},option == null ? 'Не указано' : labels[option] || option))) :
-            kind === 'list' ? el('textarea',{rows:'2'}) : el('input', {
-                type:kind === 'bool' ? 'checkbox' : ['number','decimal'].includes(kind) ? 'number' : 'text',
-                ...(kind === 'number' ? {min:'0',step:'1'} : kind === 'decimal' ? {step:'any'} :
-                    {maxlength:String(typeof kind === 'number' ? kind : 4000)})
-            });
-        if (kind === 'bool') node.checked = Boolean(data[key]);
-        else node.value = kind === 'list' ? (data[key] || []).join('\n') :
-            data[key] ?? (Array.isArray(kind) ? kind[0] ?? '' : '');
-        if (container.tagName === 'FIELDSET' && index === 0) node.required = true;
-        container.append(el('label',{class:kind === 'bool' ? 'checkfield' : 'field'},label,node));
-        return [key, () => {
-            if (kind === 'bool') return node.checked;
-            if (kind === 'list') return node.value.split('\n').map(line => line.trim()).filter(Boolean);
-            const value = node.value.trim();
-            if (value === '') return null;
-            return ['number','decimal'].includes(kind) ? Number(value) : value;
-        }];
-    });
-    return () => Object.fromEntries(entries.map(([key,read]) => [key,read()]));
-}
-
-function recordList(container, label, spec, initial) {
-    const list = el('div',{class:'entry-list'});
-    const rows = new Map();
-    const add = btn('Добавить запись',() => append({}));
-    function append(value) {
-        const row = el('fieldset',{class:'panel'},el('legend',{},label));
-        const read = recordFields(row,spec.fields,value);
-        row.append(btn('Удалить запись',() => {
-            rows.delete(row);
-            row.remove();
-            add.disabled = rows.size >= spec.max;
-        }));
-        rows.set(row,read);
-        list.append(row);
-        add.disabled = rows.size >= spec.max;
-    }
-    const section = el('details',{class:'panel'},el('summary',{},label),list,add);
-    section.addEventListener('invalid', () => { section.open = true; }, true);
-    for (const value of initial) append(value);
-    container.append(section);
-    return () => Array.from(rows.values(), read => read());
-}
-
-function editDetails(title,data,fields,save) {
-    const form = el('form',{class:'manualform'});
-    const read = recordFields(form,fields,data);
-    const submit = el('button',{type:'submit',class:'primary'},'Сохранить');
-    form.append(submit);
-    form.addEventListener('submit',async event => {
-        event.preventDefault();
-        if (submit.disabled) return;
-        submit.disabled = true;
-        try { await save(read()); } catch (error) { showError(error); }
-        finally { submit.disabled = false; }
-    });
-    return el('details',{class:'panel'},el('summary',{},title),form);
-}
-
-function completenessCard(result) {
-    if (!result) return null;
-    const sections = {identity:'Команда и отрасли',competencies:'Компетенции',evidence:'Материалы',delivery:'Цена и сроки'};
-    return el('section',{class:'profile-completeness'},
-        el('div',{class:'match-score'},el('span',{},'Заполненность профиля'),
-            el('strong',{},result.filled+' из '+result.total)),
-        el('progress',{value:result.filled,max:result.total,'aria-label':'Заполненность профиля'}),
-        el('ul',{class:'profile-checklist'},...Object.entries(sections).map(([name,label]) => {
-            const filled = result.sections[name];
-            return el('li',{class:filled ? 'complete' : ''},
-                el('span',{'aria-hidden':'true'},filled ? '✓' : '○'),label,el('small',{},filled ? 'Заполнено' : 'Не заполнено'));
-        })));
-}
 const EVIDENCE_KINDS = {portfolio:'Портфолио',demo:'Демонстрация',case:'Кейс с измеримым результатом'};
 
 function evidenceCard(item,...actions) {
@@ -2359,15 +1018,6 @@ function evidenceCard(item,...actions) {
     return panel(item.title,txt(item.skill+' · '+EVIDENCE_KINDS[item.kind]+' · '+status+(item.level ? ' E'+item.level : '')),
         txt(item.description), item.note ? txt('Решение эксперта: '+item.note) : null,
         el('a',{href:'/api/evidence/'+encodeURIComponent(item.id)+'/file'},'Скачать материал'), ...actions);
-}
-
-function evidenceFileData(file) {
-    return new Promise((resolve,reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result.split(',',2)[1]);
-        reader.onerror = () => reject(Error('Не удалось прочитать файл.'));
-        reader.readAsDataURL(file);
-    });
 }
 
 async function evidencePanel() {
@@ -2380,23 +1030,32 @@ async function evidencePanel() {
     ],{});
     const file = el('input',{type:'file',required:'',accept:'.pdf,.txt,application/pdf,text/plain'});
     form.append(el('label',{class:'field'},'TXT или PDF до 2 МиБ',file));
-    let requestId = crypto.randomUUID();
-    form.addEventListener('input',() => { requestId = crypto.randomUUID(); });
-    attachPilotSubmit(form,'Отправить на проверку',async () => {
+    const details = el('details',{class:'panel'},el('summary',{},'Добавить доказательство'),form);
+    const empty = txt('Материалов пока нет.');
+    const cards = new Map(rows.map(item => [item.id,evidenceCard(item)]));
+    let requestId = makeRequestId();
+    form.addEventListener('input',() => { requestId = makeRequestId(); });
+    attachFormSubmit(form,'Отправить на проверку',async () => {
         const values = read();
         if (!values.synthetic_ack) throw Error('Подтвердите, что в файле нет конфиденциальных данных.');
         const chosen = file.files[0];
         const extension = chosen?.name.split('.').at(-1).toLowerCase();
         if (!chosen || !['pdf','txt'].includes(extension) || chosen.size > 2*1024*1024)
             throw Error('Загрузите TXT или PDF размером до 2 МиБ.');
-        await api('/me/evidence','POST',{...values,request_id:requestId,file_base64:await evidenceFileData(chosen),
+        const item = await api('/me/evidence','POST',{...values,request_id:requestId,file_base64:await evidenceFileData(chosen),
             media_type:extension === 'pdf' ? 'application/pdf' : 'text/plain'});
-        await render();
+        empty.remove();
+        cards.get(item.id)?.remove();
+        const card = evidenceCard(item);
+        cards.set(item.id, card);
+        details.after(card);
+        form.reset();
+        requestId = makeRequestId();
+        details.open = false;
     });
     return panel('Доказательства компетенций',
         txt('Проверенное доказательство учитывается по указанному навыку. Материалы доступны вам и назначенным экспертам.'),
-        el('details',{class:'panel'},el('summary',{},'Добавить доказательство'),form),
-        ...(rows.length ? rows.map(item => evidenceCard(item)) : [txt('Материалов пока нет.')]));
+        details, ...(rows.length ? cards.values() : [empty]));
 }
 
 function expertReviewPanel() {
@@ -2407,7 +1066,7 @@ function expertReviewPanel() {
             const form = el('form',{class:'manualform'});
             const read = recordFields(form,[['outcome','Решение',[null,'verified','rejected']],
                 ['note','Что просмотрено и почему принято решение',1000]],{});
-            attachPilotSubmit(form,'Сохранить проверку',async () => {
+            attachFormSubmit(form,'Сохранить проверку',async () => {
                 await api('/review/evidence/'+item.id,'POST',read());
                 await load(0);
             });
@@ -2429,7 +1088,7 @@ function profilePhoto(heading) {
     const owner = me.id;
 
     function display() {
-        const avatar = initialsAvatar(heading);
+        const avatar = initialsAvatar(heading());
         if (me.avatar_url) {
             const img = el('img',{src:me.avatar_url,alt:'',width:'96',height:'96'});
             img.addEventListener('error',() => img.remove(),{once:true});
@@ -2472,74 +1131,107 @@ function profilePhoto(heading) {
         if (file) save(file);
     });
     display();
-    return {preview, settings:el('div',{class:'profile-photo-settings'},
+    return {preview, display, settings:el('div',{class:'profile-photo-settings'},
         el('div',{class:'row'},choose,remove,input),status)};
 }
 
 const BUSINESS_FIELDS = [['company','Организация',160], ['industry','Отрасль',120]];
-async function profile(inner) {
+async function profile(inner, syncAccountButton, {inboxPanel, reputationPanel, providerSitePanel, settlementDesk}) {
     const customer = me.role === 'customer';
-    const fields = customer ? BUSINESS_FIELDS : PROVIDER_FIELDS;
-    const [xp, telegramSection, proof] = await Promise.all([
+    const fields = customer ? BUSINESS_FIELDS.filter(([k])=>k!=='company') : PROVIDER_FIELDS.filter(([k])=>!['company','website_url'].includes(k));
+    const [xp, telegramSection, proof, notifications, scores, company] = await Promise.all([
         customer ? null : api('/me/xp'), telegramProfile(), customer ? null : evidencePanel(),
+        api('/me/notifications'), api('/me/reputation'), api('/me/company'),
     ]);
+    if (!inner.isConnected) return;
+    const owner = me.id;
     const updateProfile = async value => {
-        const body = customer ? Object.fromEntries(fields.map(([key]) => [key, value[key] ?? ''])) : value;
-        me = await api(customer ? '/me/business-profile' : '/me/provider-profile', 'PUT', body);
-        await render();
-        document.querySelector('#profile-status').textContent = 'Профиль сохранён';
+        const body = customer ? {company:me.profile.company||'',industry:value.industry||''} : {...value,company:me.profile.company||null,website_url:me.profile.website_url||null};
+        showProfileChange(await api(customer ? '/me/business-profile' : '/me/provider-profile', 'PUT', body));
     };
-    const inviteCount = deals.filter(isIncomingDeal).length;
-    const projects = [...deals].sort((a,b) => Number(isIncomingDeal(b))-Number(isIncomingDeal(a))).map(dealCard);
-    const switchRole = btn('Сменить роль', async () => {
-        switchRole.disabled = true;
-        try {
-            me = await api('/me/role', 'PUT', {role:customer ? 'provider' : 'customer'});
-            await start();
-        } catch (err) {
-            showError(err);
-        } finally {
-            switchRole.disabled = false;
-        }
-    });
-    const heading = customer ? me.name : me.profile.company || me.name;
-    const kind = {company:'Компания',individual:'Специалист',talent:'Talent'};
-    const skills = customer ? [] : [...new Set([...(me.profile.skills || []),
-        ...(me.profile.competencies || []).filter(item=>item.level !== 0).map(item=>item.name)])];
+    function showProfileChange(updated) {
+        if (me?.id !== owner || me.role !== updated.role) return;
+        me = updated;
+        if (!inner.isConnected) return;
+        fillIdentity();
+        photo.display();
+        fillPortfolio();
+        if (overview) overview.firstChild.replaceWith(completenessCard(me.profile_completeness));
+        status.textContent = 'Профиль сохранён';
+    }
+    const heading = () => me.profile.company || me.name;
+    const kind = {company:'Компания',individual:'Специалист',talent:'Специалист'};
     const photo = profilePhoto(heading);
+    const identityTitle = el('h1');
+    const role = el('span',{class:'profile-role'});
+    function fillIdentity() {
+        identityTitle.textContent = heading();
+        role.textContent = customer ? 'Заказчик' : 'Исполнитель' + (kind[me.profile.kind] ? ' · '+kind[me.profile.kind] : '');
+    }
     const identity = el('section',{class:'profile-identity'},
         el('div',{class:'profile-identity-main'},photo.preview,
-            el('div',{class:'profile-identity-text'},
-                el('span',{class:'profile-role'},customer ? 'Заказчик' : kind[me.profile.kind] || 'Исполнитель'),
-                el('h1',{},heading),txt(me.email)),
-            el('div',{class:'profile-identity-art','aria-hidden':'true'})),
-        photo.settings,
-        el('div',{class:'profile-identity-footer'},
-            skills.length ? el('ul',{class:'profile-chips','aria-label':'Компетенции'},
-                ...skills.slice(0,5).map(skill=>el('li',{},skill))) : null,
-            el('div',{class:'profile-shortcuts'},
-                customer ? null : el('a',{href:'#profile-orders'},'К заказам'),
-                switchRole)));
-    const portfolio = panel(customer ? 'Профиль заказчика' : 'Компетенции и портфолио',
-        customer ? readable(me.profile,fields) : el('details',{},el('summary',{},'Данные профиля'),readable(me.profile,fields)),
-        editDetails('Редактировать профиль',me.profile,fields,updateProfile),
-        el('div',{id:'profile-status',role:'status'}));
-    const invitations = el('section',{class:'deal-inbox'},el('div',{class:'opportunities-title'},
-        el('h2',{},'Отклики и приглашения'),
-        inviteCount ? el('span',{class:'deal-badge'},inviteCount+' ждут решения') : null),
-        projects.length ? el('div',{class:'deal-grid'},...projects) : txt('Откликов и приглашений пока нет.'));
+            el('div',{class:'profile-identity-text'},role,identityTitle,txt(me.name+' · '+me.email)),
+            el('details',{class:'profile-photo-disclosure'},el('summary',{},'Фото'),photo.settings)));
+    const status = el('div',{id:'profile-status',role:'status'});
+    const portfolio = panel(customer ? 'Профиль заказчика' : 'Компетенции и портфолио', status);
+    function fillPortfolio() {
+        while (portfolio.children.length > 2) portfolio.children[1].remove();
+        const editor = editDetails('Редактировать',me.profile,fields,updateProfile);
+        status.before(customer ? readable(me.profile,fields) : editor);
+        if(customer) status.before(editor);
+    }
+    fillIdentity();
+    fillPortfolio();
+    const overview = customer ? null : el('div',{class:'profile-overview'},completenessCard(me.profile_completeness),xpPanel(xp));
+    const invitations = el('section',{class:'deal-inbox',id:'profile-invitations'});
+    const opportunities = customer ? null : opportunitiesPanel();
+    function fillInvitations() {
+        const inviteCount = deals.filter(isIncomingDeal).length;
+        const projects = [...deals].sort((a,b) => Number(isIncomingDeal(b))-Number(isIncomingDeal(a)))
+            .map(deal => dealCard(deal, () => {
+                if (!inner.isConnected) return;
+                fillInvitations();
+                syncAccountButton();
+            }));
+        invitations.replaceChildren(el('div',{class:'opportunities-title'},el('h2',{},customer ? 'Заказы и отклики' : 'Входящие заказы'),
+            inviteCount ? el('span',{class:'deal-badge'},inviteCount+' ждут решения') : null),
+            projects.length ? el('div',{class:'deal-grid'},...projects) : txt('Откликов и приглашений пока нет.'));
+    }
     portfolio.id = 'profile-portfolio';
-    invitations.id = 'profile-invitations';
     inner.classList.add('account-page');
-    inner.append(...[identity,
-        customer ? portfolio : el('div',{class:'profile-overview'},completenessCard(me.profile_completeness),xpPanel(xp)),
-        inviteCount || customer ? invitations : null,
-        customer ? null : opportunitiesPanel(), !customer && !inviteCount ? invitations : null,
-        !customer && health?.roadmap_stage >= 5 ? smartOfferPanel() : null,
-        me.can_review_disputes ? disputeQueuePanel() : null,
-        customer ? null : portfolio, proof, me.can_review_evidence ? expertReviewPanel() : null,
-        registrySearch(),
-        telegramSection, documentsLink(), btn('Выйти', wrap(logout))].filter(Boolean));
+    const group=(title,...nodes)=>{const items=nodes.filter(Boolean);return items.length?el('details',{class:'profile-section'},el('summary',{},title),...items):null;};
+    inner.append(...[identity, invitations, companyPanel(company,showProfileChange),
+        group('Опубликованные заказы',opportunities),
+        group(customer?'Деятельность':'Компетенции и опыт',portfolio,proof,overview),
+        group('Уведомления и репутация',inboxPanel(notifications,count=>{unreadNotices=count;syncAccountButton();}),reputationPanel(scores)),
+        group('Подключения и служебные функции',me.can_review_evidence?expertReviewPanel():null,me.can_manage_settlements?settlementDesk():null,telegramSection)].filter(Boolean));
+    fillInvitations();
+    if (!customer) {
+        let checking = false;
+        const timer = setInterval(async () => {
+            if (document.hidden || !inner.isConnected || checking) return;
+            const version = refreshVersion;
+            checking = true;
+            try {
+                const incoming = await api('/deals');
+                if (inner.isConnected && version === refreshVersion && JSON.stringify(incoming) !== JSON.stringify(deals)) {
+                    deals = incoming;
+                    fillInvitations();
+                    syncAccountButton();
+                }
+            } catch { /* Refresh the inbox on the next poll. */ }
+            finally { checking = false; }
+        }, 4000);
+        disposeComposer = () => clearInterval(timer);
+    }
 }
 
-(async()=>{try{health=await api('/health')}catch{}try{me=await api('/me')}catch{}try{if(location.pathname.startsWith('/documents'))await documentPage();else await start()}catch(e){showError(e)}})();
+(async () => {
+    resetToken = new URLSearchParams(location.hash.slice(1)).get('reset-password');
+    if (resetToken) history.replaceState(null, '', location.pathname + location.search);
+    [health, me] = await Promise.all(['/health','/me'].map(path => api(path).catch(() => null)));
+    try {
+        if (resetToken) gate();
+        else await start();
+    } catch (error) { showError(error); }
+})();

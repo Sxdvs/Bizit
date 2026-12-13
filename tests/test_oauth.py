@@ -14,7 +14,7 @@ HEADERS = {'X-BizIT-Request': '1'}
 ORIGIN = 'http://127.0.0.1:8000'
 
 
-@pytest.mark.parametrize('provider', ['yandex'])
+@pytest.mark.parametrize('provider', ['yandex', 'vk'])
 def test_oauth_registration_login_and_state(monkeypatch, provider):
     monkeypatch.setattr(config, 'OAUTH_PUBLIC_ORIGIN', ORIGIN)
     monkeypatch.setattr(config, 'YANDEX_CLIENT_ID', 'test-yandex')
@@ -43,7 +43,7 @@ def test_oauth_registration_login_and_state(monkeypatch, provider):
     monkeypatch.setattr(oauth.httpx, 'Client', lambda **kwargs: original(
         transport=httpx.MockTransport(upstream), **kwargs))
     with TestClient(app, base_url=ORIGIN) as client:
-        assert set(client.get('/api/health').json()['oauth_providers']) == {'yandex'}
+        assert set(client.get('/api/health').json()['oauth_providers']) == {'yandex', 'vk'}
         path = f'/api/auth/oauth/{provider}'
         assert client.post(path+'/start').status_code == 403
         def start():
@@ -63,13 +63,6 @@ def test_oauth_registration_login_and_state(monkeypatch, provider):
         assert len(calls) == 2
         user = client.get('/api/me').json()
         assert user['role'] == 'unselected'
-        assert user['next_step'] == 'documents'
-        assert client.get('/api/chats').status_code == 403
-        assert client.get('/cabinet/customer',follow_redirects=False).status_code == 303
-        versions = {d['kind']:d['version'] for d in client.get('/api/me/documents').json()['required']}
-        assert client.post('/api/me/documents',headers=HEADERS,json={'versions':versions}).json()['next_step'] == 'role'
-        assert client.put('/api/me/role',headers=HEADERS,json={'role':'provider'}).json()['next_step'] == 'cabinet'
-        assert client.get('/api/chats').json() == []
         client.cookies.set('bizit_oauth_' + provider, state, domain='127.0.0.1', path=path+'/callback')
         replay = client.get(path+'/callback', params=params, follow_redirects=False)
         assert replay.headers['Location'] == '/#oauth=expired'
@@ -88,7 +81,7 @@ def test_oauth_email_does_not_link_existing_account(monkeypatch):
     monkeypatch.setattr(oauth, 'profile', lambda *args: ('external', 'Внешняя учётная запись', email))
     with TestClient(app, base_url=ORIGIN) as client:
         credential = {'email': email, 'password': 'synthetic-password'}
-        assert client.post('/api/auth/register', headers=HEADERS, json={**credential, 'name': 'Местный аккаунт', 'versions': {d['kind']:d['version'] for d in client.get('/api/documents').json()['documents']}}).status_code == 201
+        assert client.post('/api/auth/register', headers=HEADERS, json={**credential, 'name': 'Местный аккаунт', 'password_confirmation':credential['password']}).status_code == 201
         assert client.post('/api/auth/logout', headers=HEADERS).status_code == 200
         start = client.post('/api/auth/oauth/yandex/start', headers=HEADERS)
         state = parse_qs(urlsplit(start.json()['url']).query)['state'][0]

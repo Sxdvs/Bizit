@@ -7,7 +7,7 @@ XP_AWARDS = {'pilot_accepted':30,'kpi_confirmed':20}
 def evaluate_measurements(metrics, measurements):
     by_index = {item.metric_index:item for item in measurements}
     if len(by_index) != len(measurements) or set(by_index) != set(range(len(metrics))):
-        raise ValueError('Укажите ровно один результат для каждого согласованного KPI')
+        raise ValueError('Укажите один результат для каждого согласованного показателя')
     return [{
         **by_index[index].model_dump(exclude={'attachment'}),
         'passed': COMPARE[metric['operator']](by_index[index].measured_value,metric['target']),

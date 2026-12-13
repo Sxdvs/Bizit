@@ -143,16 +143,22 @@ def scoring_inputs(db,profiles):
     if not profiles:
         return
     by_id = {profile['id']:profile for profile in profiles}
+    identifiers = list(by_id)
+    for offset in range(0, len(identifiers), 500):
+        load_scoring_inputs(db, by_id, identifiers[offset:offset+500])
+
+
+def load_scoring_inputs(db, by_id, identifiers):
     records = db.execute(select(m.ProviderEvidence.provider_id,m.ProviderEvidence.skill,m.ProviderEvidence.kind).join(
         m.EvidenceReview,m.EvidenceReview.evidence_id == m.ProviderEvidence.id,
-    ).where(m.ProviderEvidence.provider_id.in_(by_id),m.EvidenceReview.outcome == 'verified'))
+    ).where(m.ProviderEvidence.provider_id.in_(identifiers),m.EvidenceReview.outcome == 'verified'))
     for provider_id,skill,kind in records:
         levels = by_id[provider_id].setdefault('verified_skill_evidence',{})
         key = matching.tag(skill)
         levels[key] = max(levels.get(key,0),LEVELS[kind])
     outcomes = db.execute(select(m.Deal.provider_id,m.Pilot.status,func.count()).join(
         m.Pilot,m.Pilot.deal_id == m.Deal.id,
-    ).where(m.Deal.provider_id.in_(by_id),m.Pilot.status.in_(('accepted','rejected')))
+    ).where(m.Deal.provider_id.in_(identifiers),m.Pilot.status.in_(('accepted','rejected')))
       .group_by(m.Deal.provider_id,m.Pilot.status))
     for provider_id,status,count in outcomes:
         by_id[provider_id].setdefault('reviewed_pilot_outcomes',{})[status] = count

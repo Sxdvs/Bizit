@@ -1,0 +1,62 @@
+.bizai svg{overflow:visible}
+.bizai .body-motion,.bizai .accent,.bizai .eyes,.bizai .mouth,.bizai .rays,.bizai .wave-bar,.bizai .transcript,.bizai .scan-line,.bizai .photo-scan,.bizai .photo-focus,.bizai .scan-dot{transform-box:fill-box;transform-origin:center}
+.bizai .body-motion{animation:breathe 3.8s ease-in-out infinite}
+.bizai .accent{animation:glow 2.8s ease-in-out infinite}
+.bizai .eyes{animation:blink 5s infinite}
+.bizai .thinking .body-motion,.bizai .voice .body-motion{animation:ponder 3.6s ease-in-out infinite}
+.bizai .thinking .eyes,.bizai .voice .eyes{animation:look 4s ease-in-out infinite}
+.bizai .surprised .body-motion{animation:pop 2.8s ease-in-out infinite}
+.bizai .surprised .mouth{animation:open 2.8s ease-in-out infinite}
+.bizai .sad .body-motion{animation:droop 4.5s ease-in-out infinite}
+.bizai .success .body-motion{animation:celebrate 3s ease-in-out infinite}
+.bizai .success .eyes{animation:none}
+.bizai .rays{animation:rays 2.8s ease-in-out infinite}
+.bizai .wave-bar{animation:wave .9s ease-in-out infinite alternate}
+.bizai .transcript{stroke-dasharray:65;animation:write 3s ease-in-out infinite}
+.bizai .line2{animation-delay:.65s}
+.bizai .file .eyes{animation:read 2.9s ease-in-out infinite}
+.bizai .photo .eyes{animation:look 3.2s ease-in-out infinite}
+.bizai .scan-line{animation:scan 2.4s ease-in-out infinite}
+.bizai .photo-scan{animation:scan 2.8s ease-in-out infinite}
+.bizai .photo-focus{animation:focus 2.8s ease-in-out infinite}
+.bizai .scan-dot{animation:glow 1.2s ease-in-out infinite}
+.bizai .scan-card{animation:card 3.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center;}
+@keyframes breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes ponder{0%,100%{transform:rotate(-2deg)}50%{transform:translateY(-2px) rotate(2deg)}}
+@keyframes blink{0%,42%,48%,100%{transform:scaleY(1)}45%{transform:scaleY(.08)}}
+@keyframes look{0%,100%{transform:translate(0,0)}35%{transform:translate(3px,-4px)}65%{transform:translate(-3px,1px)}}
+@keyframes read{0%,100%{transform:translate(-2px,-1px)}35%,75%{transform:translate(4px,3px)}}
+@keyframes pop{0%,100%{transform:scale(1)}13%{transform:translateY(-6px) scale(1.035)}28%{transform:scale(.99)}45%{transform:scale(1)}}
+@keyframes open{0%,100%{transform:scale(.85)}20%,65%{transform:scale(1)}}
+@keyframes droop{0%,100%{transform:translateY(2px) rotate(-1deg)}50%{transform:translateY(5px) rotate(-3deg)}}
+@keyframes celebrate{0%,100%{transform:translateY(0)}18%{transform:translateY(-8px) rotate(-3deg)}37%{transform:translateY(0) rotate(2deg)}55%{transform:translateY(-3px)}}
+@keyframes rays{0%,100%{opacity:.55;transform:scale(.9)}20%,55%{opacity:1;transform:scale(1.05)}}
+@keyframes glow{0%,100%{opacity:.82}50%{opacity:1}}
+@keyframes wave{from{transform:scaleY(.25)}to{transform:scaleY(1.1)}}
+@keyframes write{0%{stroke-dashoffset:65;opacity:.25}65%,85%{stroke-dashoffset:0;opacity:.85}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes scan{0%,100%{transform:translateY(0);opacity:.45}50%{transform:translateY(24px);opacity:1}}
+@keyframes focus{0%,100%{opacity:.6;transform:scale(1)}50%{opacity:1;transform:scale(.86)}}
+@keyframes card{0%,100%{opacity:.9}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.bizai *{animation:none!important}}
+.bizai .joy .body-motion{animation:gentleJoy 3.2s ease-in-out infinite}
+.bizai .joy .eyes{animation:none}
+.bizai .curious .body-motion{animation:curiousTilt 3.7s ease-in-out infinite}
+.bizai .curious .eyes{animation:look 4s ease-in-out infinite}
+.bizai .confused .body-motion{animation:confusedTilt 3.5s ease-in-out infinite}
+.bizai .question{animation:questionFloat 2.5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.bizai .concern .body-motion{animation:concernNod 4.2s ease-in-out infinite}
+.bizai .listening .body-motion{animation:listenNod 3s ease-in-out infinite}
+.bizai .listen-rings{animation:glow 1.5s ease-in-out infinite}
+.bizai .listen-outer{animation:signal 1.5s ease-in-out infinite}
+.bizai .speaking .mouth{animation:talk .55s ease-in-out infinite}
+.bizai .error .body-motion{animation:errorShake 4s ease-in-out infinite}
+.bizai .error-badge{animation:glow 2s ease-in-out infinite}
+@keyframes gentleJoy{0%,100%{transform:translateY(0)}40%{transform:translateY(-5px) rotate(1deg)}65%{transform:translateY(-2px)}}
+@keyframes curiousTilt{0%,100%{transform:rotate(0)}50%{transform:rotate(5deg) translateY(-2px)}}
+@keyframes confusedTilt{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(4deg)}}
+@keyframes questionFloat{0%,100%{opacity:.7;transform:translateY(0)}50%{opacity:1;transform:translateY(-4px)}}
+@keyframes concernNod{0%,100%{transform:rotate(-1deg)}50%{transform:translateY(3px) rotate(1deg)}}
+@keyframes listenNod{0%,100%{transform:rotate(0)}30%{transform:rotate(3deg)}55%{transform:rotate(0)}}
+@keyframes signal{0%,100%{opacity:.3}50%{opacity:1}}
+@keyframes talk{0%,100%{transform:scaleY(.38)}45%{transform:scaleY(1.15)}70%{transform:scaleY(.7)}}
+@keyframes errorShake{0%,65%,100%{transform:translateX(0)}8%,24%{transform:translateX(-3px)}16%,32%{transform:translateX(3px)}40%{transform:translateX(0)}}

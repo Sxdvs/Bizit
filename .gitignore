@@ -15,3 +15,6 @@ test-results/
 
 .timeweb-venv/
 .timeweb-data/
+
+node_modules/
+app/static/build/

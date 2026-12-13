@@ -10,11 +10,10 @@ from app import config
 from app.db import SessionLocal
 from app.models import AIUsage, DealApproval, MatchRun
 from sqlalchemy import select
-from stage2_support import regression_fields, confirm_project, ACK
 H={'X-BizIT-Request':'1'}
 def create(client,role):
     email=f'{uuid4().hex}@example.test'; password='test-password-1234'
-    r=client.post('/api/auth/register',json={'name':role,'email':email,'password':password,'versions':{d['kind']:d['version'] for d in client.get('/api/documents').json()['documents']}},headers=H);assert r.status_code==201,r.text
+    r=client.post('/api/auth/register',json={'name':role,'email':email,'password':password,'password_confirmation':password},headers=H);assert r.status_code==201,r.text
     u=r.json();assert client.put('/api/me/role',json={'role':role},headers=H).status_code==200
     return u,email,password
 
@@ -28,7 +27,7 @@ def test_workflow(monkeypatch):
         assert kind=='diagnostic'
         if context['status'] == 'confirmed':
             return AIResponse(reply='Откройте новую редакцию', passport=Passport(goal='Неподтверждённая цель')), {}
-        return AIResponse(reply='Черновик готов',passport=Passport(**regression_fields(),industry='trade',process='documents',pain='manual',goal='speed',kpi=['≤ 1 min'],skills=['OCR'],budget_rub=0,deadline_days=14)),{'prompt_tokens':200,'completion_tokens':100}
+        return AIResponse(reply='Черновик готов',passport=Passport(industry='trade',process='documents',pain='manual',goal='speed',kpi=['≤ 1 min'],skills=['OCR'],budget_rub=0,deadline_days=14)),{'prompt_tokens':200,'completion_tokens':100}
     mock_model(monkeypatch, fake)
     with TestClient(app) as a, TestClient(app) as b, TestClient(app) as outsider:
         ua,email,pw=create(a,'customer');ub,*_=create(b,'provider');create(outsider,'customer')
@@ -42,7 +41,7 @@ def test_workflow(monkeypatch):
         first_reply = first.json()['messages'][-1]
         assert first_reply['passport_report']
         project=a.get('/api/projects').json()[0];pid=project['id']
-        assert confirm_project(a, project).status_code==200
+        assert a.post(f'/api/projects/{pid}/confirm',headers=H).status_code==200
         assert outsider.get(f'/api/projects/{pid}/matches').status_code==404
         results=a.get(f'/api/projects/{pid}/matches').json();assert results[0]['id']==ub['id']
         d=a.post('/api/deals',json={'project_id':pid,'provider_id':ub['id'],'share_diagnostic':True},headers=H);assert d.status_code==201,d.text
@@ -84,11 +83,11 @@ def test_workflow(monkeypatch):
             assert draft.json()['version'] == version + 1
         assert a.get(endpoint+'/matches').status_code == 409
         assert a.post(endpoint+'/confirm', headers=H).status_code == 409
-        assert a.post(endpoint+f'/confirm?version={version}', headers=H, json=ACK).status_code == 409
+        assert a.post(endpoint+f'/confirm?version={version}', headers=H).status_code == 409
         body = {**project['passport'], 'goal':'Новая цель'}
         assert a.put(endpoint+f'?version={version}', json=body, headers=H).status_code == 409
         edited = a.put(endpoint+f'?version={version + 1}', json=body, headers=H).json()
-        confirmed = confirm_project(a, edited)
+        confirmed = a.post(endpoint+f"/confirm?version={edited['version']}", headers=H)
         assert confirmed.json()['status'] == 'confirmed'
         versions = a.get(endpoint+'/versions').json()
         assert [(v['version'], v['passport']['goal']) for v in versions] == [
@@ -218,7 +217,7 @@ def test_ai_conflict_requires_manual_passport_review(monkeypatch):
         create(customer, 'customer')
         cid = customer.post('/api/chats', headers=H).json()['id']
         path = f'/api/chats/{cid}'
-        body = Passport(**{**regression_fields(),'baseline':None}, industry='trade', process='documents', pain='manual', goal='speed',
+        body = Passport(industry='trade', process='documents', pain='manual', goal='speed',
                         kpi=['1 мин'], skills=['CSV'], budget_rub=0).model_dump()
         saved = customer.put(f'{path}/passport', json=body, headers=H).json()
         response = customer.post(f'{path}/messages', json={'text':'Уточни бюджет'}, headers=H)
@@ -227,11 +226,10 @@ def test_ai_conflict_requires_manual_passport_review(monkeypatch):
         assert draft['passport']['budget_rub'] == 0
         assert draft['conflicts'] == {'budget_rub':500}
         assert draft['field_sources']['baseline'] == 'ai_draft'
-        current = next(p for p in customer.get('/api/projects').json() if p['id'] == saved['id'])
-        assert confirm_project(customer, current).status_code == 409
-        repaired = customer.put(f'{path}/passport', json=draft['passport'], headers=H)
-        assert repaired.status_code == 200
-        assert confirm_project(customer, repaired.json()).json()['status'] == 'confirmed'
+        confirm_path = f"/api/projects/{saved['id']}/confirm"
+        assert customer.post(confirm_path, headers=H).status_code == 409
+        assert customer.put(f'{path}/passport', json=draft['passport'], headers=H).status_code == 200
+        assert customer.post(confirm_path, headers=H).json()['status'] == 'confirmed'
 
 
 def test_matching():
@@ -263,11 +261,11 @@ def test_registry_and_saved_matching_run():
         profile = {'skills':['MES'],'industries':['trade'],'price_min_rub':1000,'available_days':0}
         assert provider.put('/api/me/provider-profile',json=profile,headers=H).status_code == 200
         cid = customer.post('/api/chats',headers=H).json()['id']
-        passport = {**regression_fields(),'industry':'trade','process':'warehouse','pain':'manual','goal':'speed','kpi':['1 minute'],
+        passport = {'industry':'trade','process':'warehouse','pain':'manual','goal':'speed','kpi':['1 minute'],
                     'skills':['MES'],'budget_rub':5000,'deadline_days':14}
         project = customer.put(f'/api/chats/{cid}/passport',json=passport,headers=H).json()
         url = f"/api/projects/{project['id']}"
-        assert confirm_project(customer, project).status_code == 200
+        assert customer.post(url+'/confirm',headers=H).status_code == 200
         settings = {'version':project['version'],'priority':'speed'}
         assert outsider.post(url+'/matches',json=settings,headers=H).status_code == 404
         run = customer.post(url+'/matches',json=settings,headers=H)
@@ -301,7 +299,7 @@ def test_published_task_response_requires_both_roles_and_opens_one_chat():
         },headers=H).status_code == 200
         cid = customer.post('/api/chats',headers=H).json()['id']
         project = customer.put(f'/api/chats/{cid}/passport',json={
-            **regression_fields(),'industry':'trade','process':'documents','pain':'private pain','goal':'speed',
+            'industry':'trade','process':'documents','pain':'private pain','goal':'speed',
             'data':'private attachments','constraints':'private constraints','kpi':['1 minute'],
             'skills':['CSV'],'budget_rub':0,'deadline_days':14,
         },headers=H).json()
@@ -312,7 +310,7 @@ def test_published_task_response_requires_both_roles_and_opens_one_chat():
         assert customer.get('/api/opportunities').status_code == 403
         assert provider.get('/api/opportunities').json() == []
         assert customer.post(endpoint+'/publish',json=publication,headers=H).status_code == 409
-        assert confirm_project(customer, project).status_code == 200
+        assert customer.post(endpoint+'/confirm',headers=H).status_code == 200
         assert outsider.post(endpoint+'/publish',json=publication,headers=H).status_code == 404
         announced = customer.post(endpoint+'/publish',json=publication,headers=H).json()
         assert customer.post(endpoint+'/publish',json=publication,headers=H).json() == announced
@@ -373,24 +371,23 @@ def test_structured_passport_acceptance_and_provider_completeness():
         cid = customer.post('/api/chats', headers=H).json()['id']
         path = f'/api/chats/{cid}/passport'
         body = {
-            **regression_fields(), 'industry':'trade', 'process':'documents', 'pain':'manual', 'goal':'speed', 'skills':['CSV'],
+            'industry':'trade', 'process':'documents', 'pain':'manual', 'goal':'speed', 'skills':['CSV'],
             'metrics':[{'name':'Ошибки','unit':'шт.','target':0,'operator':'eq'}],
             'requirements':[{'title':'Экспорт','category':'functional','priority':'must'}]
         }
         project = customer.put(path, json=body, headers=H).json()
         endpoint = f"/api/projects/{project['id']}"
-        blocked = confirm_project(customer, project)
+        blocked = customer.post(endpoint+'/confirm', headers=H)
         assert blocked.status_code == 422
         assert all(text in blocked.json()['detail'] for text in ('метод измерения','источник данных','критерий приёмки'))
         assert customer.get('/api/projects').json()[0]['confirmation_gaps'] == project['confirmation_gaps']
         assert all(text in ' '.join(project['confirmation_gaps'])
                    for text in ('метод измерения','источник данных','критерий приёмки'))
-        body['metrics'][0].update(method='Сверка с оригиналом',source='10 тестовых файлов',
-            sample='10 синтетических файлов',period='Пилот',responsible='Контролёр',baseline_source='Замер до пилота')
+        body['metrics'][0].update(method='Сверка с оригиналом',source='10 тестовых файлов')
         body['requirements'][0].update(capability=None, minimum_level=None)
         body['requirements'][0]['acceptance'] = 'CSV содержит все 10 строк'
         project = customer.put(path, json=body, headers=H).json()
-        confirmed = confirm_project(customer, project)
+        confirmed = customer.post(endpoint+f"/confirm?version={project['version']}", headers=H)
         assert confirmed.status_code == 200
         assert confirmed.json()['confirmation_gaps'] == []
         assert confirmed.json()['passport']['metrics'][0]['target'] == 0
@@ -417,10 +414,10 @@ def test_shared_terms_require_two_current_approvals_and_keep_history():
         assert provider.put('/api/me/provider-profile',json=profile,headers=H).status_code == 200
         cid = customer.post('/api/chats',headers=H).json()['id']
         draft = customer.put(f'/api/chats/{cid}/passport',json={
-            **regression_fields(),'industry':'trade','process':'documents','pain':'manual','goal':'speed',
+            'industry':'trade','process':'documents','pain':'manual','goal':'speed',
             'kpi':['1 minute'],'skills':['CSV'],'budget_rub':0,'deadline_days':14,
         },headers=H).json()
-        assert confirm_project(customer, draft).status_code == 200
+        assert customer.post(f"/api/projects/{draft['id']}/confirm",headers=H).status_code == 200
         invitation = customer.post('/api/deals',json={
             'project_id':draft['id'],'provider_id':team['id']
         },headers=H).json()
@@ -479,13 +476,13 @@ def test_manual_passport_without_ai():
     with TestClient(app) as a, TestClient(app) as b:
         create(a,'customer'); create(b,'provider')
         cid=a.post('/api/chats',headers=H).json()['id']
-        body=Passport(**regression_fields(),industry='trade',process='documents',pain='manual',goal='speed',kpi=['≤ 1 min'],skills=['OCR'],budget_rub=0,deadline_days=14).model_dump()
+        body=Passport(industry='trade',process='documents',pain='manual',goal='speed',kpi=['≤ 1 min'],skills=['OCR'],budget_rub=0,deadline_days=14).model_dump()
         assert b.put(f'/api/chats/{cid}/passport',json=body,headers=H).status_code==404
         r=a.put(f'/api/chats/{cid}/passport',json=body,headers=H)
         assert r.status_code==200,r.text
         p=r.json(); assert p['passport']['budget_rub']==0
         assert a.get(f'/api/chats/{cid}/messages').json()['chat']['context']['source']=='manual'
-        assert confirm_project(a, p).status_code==200
+        assert a.post(f"/api/projects/{p['id']}/confirm",headers=H).status_code==200
         assert a.put(f'/api/chats/{cid}/passport',json=body,headers=H).status_code==409
         assert a.get('/api/health').headers['X-Request-ID']
 
@@ -526,10 +523,10 @@ def test_talent_pilot_submission_review_and_idempotent_xp():
         def make_chat():
             cid = customer.post('/api/chats',headers=H).json()['id']
             project = customer.put(f'/api/chats/{cid}/passport',json={
-                **regression_fields(),'industry':'trade','process':'documents','pain':'manual','goal':'speed',
+                'industry':'trade','process':'documents','pain':'manual','goal':'speed',
                 'kpi':['1 minute'],'skills':['CSV'],'budget_rub':0,'deadline_days':14,
             },headers=H).json()
-            assert confirm_project(customer, project).status_code == 200
+            assert customer.post(f"/api/projects/{project['id']}/confirm",headers=H).status_code == 200
             invitation = customer.post('/api/deals',json={
                 'project_id':project['id'],'provider_id':team['id']
             },headers=H).json()
@@ -682,14 +679,14 @@ def test_invoice_sandbox_review_export_and_temporary_handoff(monkeypatch, tmp_pa
         },headers=H).status_code == 200
         cid = customer.post('/api/chats',headers=H).json()['id']
         project = customer.put(f'/api/chats/{cid}/passport',json={
-            **regression_fields(),'industry':'trade','process':'documents','pain':'manual','goal':'speed',
+            'industry':'trade','process':'documents','pain':'manual','goal':'speed',
             'kpi':['1 minute'],'skills':['CSV'],'budget_rub':0,'deadline_days':14,
             'requirements':[{'title':'Экспорт','category':'functional','priority':'must','capability':'CSV','acceptance':'CSV открыт'}],
         },headers=H).json()
         uri = f"/api/projects/{project['id']}"
         version = {'project_version':project['version']}
         assert customer.post(uri+'/sandbox',json=version,headers=H).status_code == 409
-        assert confirm_project(customer, project).status_code == 200
+        assert customer.post(uri+'/confirm',headers=H).status_code == 200
         response = customer.post(f'/api/chats/{cid}/messages',json={'text':'Прототип накладных'},headers=H)
         suggestion = response.json()['context']['prototype_suggestion']
         assert suggestion['config']['title'] == 'Демо накладные'
@@ -917,7 +914,7 @@ def test_private_evidence_review_changes_only_relevant_matching(monkeypatch):
         reserved = 'reserved-reviewer@example.test'
         monkeypatch.setattr(config,'EVIDENCE_REVIEWER_EMAILS',frozenset({team_email,reviewer_email,reserved}))
         registration = other.post('/api/auth/register',json={
-            'email':reserved,'name':'Attempt','password':'synthetic-password',
+            'email':reserved,'name':'Attempt','password':'synthetic-password','password_confirmation':'synthetic-password',
         },headers=H)
         assert registration.status_code == 409
         profile = {'company':'Demo CSV','skills':['CSV','OCR'],'industries':['trade'],
@@ -931,11 +928,11 @@ def test_private_evidence_review_changes_only_relevant_matching(monkeypatch):
         def match_url(skill):
             cid = customer.post('/api/chats',headers=H).json()['id']
             project = customer.put(f'/api/chats/{cid}/passport',json={
-                **regression_fields(),'industry':'trade','process':'documents','pain':'manual','goal':'speed',
+                'industry':'trade','process':'documents','pain':'manual','goal':'speed',
                 'kpi':['1 minute'],'skills':[skill],'budget_rub':5000,'deadline_days':14,
             },headers=H).json()
             url = f"/api/projects/{project['id']}"
-            assert confirm_project(customer, project).status_code == 200
+            assert customer.post(url+'/confirm',headers=H).status_code == 200
             return url+'/matches'
 
         csv_matches, ocr_matches = match_url('CSV'), match_url('OCR')

@@ -5,7 +5,7 @@ from urllib.request import urlopen
 from urllib.error import URLError
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--port',type=int,default=8001);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--port',type=int,default=8000);args=p.parse_args()
     try:
         with urlopen(f'http://127.0.0.1:{args.port}/api/health',timeout=5) as r:
             print(json.dumps(json.load(r),ensure_ascii=False,indent=2))

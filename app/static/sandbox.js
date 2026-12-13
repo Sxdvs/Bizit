@@ -1,3 +1,4 @@
+import {requestId as makeRequestId} from './request-id.js?v=40';
 'use strict';
 
 const root = document.querySelector('#sandbox-content');
@@ -248,7 +249,7 @@ function extractionForm(state) {
     return reportSection('passport','Извлечение полей',null,submit(form,'Извлечь поля',async () => {
         if (previousText !== text.value) {
             previousText = text.value;
-            requestId = crypto.randomUUID();
+            requestId = makeRequestId();
         }
         await api('/extract','POST',{version:state.version,request_id:requestId,text:text.value,synthetic_ack:ack.checked});
         await load(state.version);

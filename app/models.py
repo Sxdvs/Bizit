@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import String, Text, Integer, DateTime, LargeBinary, ForeignKey, ForeignKeyConstraint, JSON, UniqueConstraint
+from sqlalchemy import String, Text, Integer, DateTime, LargeBinary, ForeignKey, ForeignKeyConstraint, JSON, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
@@ -8,6 +8,7 @@ def uid(): return str(uuid4())
 def now(): return datetime.now(timezone.utc).replace(tzinfo=None)
 class User(Base):
     __tablename__='users'
+    __table_args__ = (Index('ix_users_role_id', 'role', 'id'),)
     id: Mapped[str]=mapped_column(String(36),primary_key=True,default=uid)
     email: Mapped[str]=mapped_column(String(254),unique=True,index=True)
     name: Mapped[str]=mapped_column(String(100))
@@ -31,6 +32,27 @@ class OAuthFlow(Base):
     provider: Mapped[str] = mapped_column(String(12))
     verifier: Mapped[str] = mapped_column(String(64))
     expires: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class OAuthAgreement(Base):
+    __tablename__ = 'oauth_agreements'
+    state_hash: Mapped[str] = mapped_column(ForeignKey('oauth_flows.state_hash', ondelete='CASCADE'), primary_key=True)
+    version: Mapped[str] = mapped_column(String(64))
+
+
+class AgreementAcceptance(Base):
+    __tablename__ = 'agreement_acceptances'
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    version: Mapped[str] = mapped_column(String(64), primary_key=True)
+    accepted_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class PasswordReset(Base):
+    __tablename__ = 'password_resets'
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime)
+    expires: Mapped[datetime] = mapped_column(DateTime)
 
 
 class UserAvatar(Base):
@@ -62,10 +84,12 @@ class Chat(Base):
     created_at: Mapped[datetime]=mapped_column(DateTime,default=now)
 class ChatMember(Base):
     __tablename__='chat_members'
+    __table_args__ = (Index('ix_chat_members_user_chat', 'user_id', 'chat_id'),)
     chat_id: Mapped[str]=mapped_column(ForeignKey('chats.id'),primary_key=True)
     user_id: Mapped[str]=mapped_column(ForeignKey('users.id'),primary_key=True)
 class Message(Base):
     __tablename__='messages'
+    __table_args__ = (Index('ix_messages_chat_created_id', 'chat_id', 'created_at', 'id'),)
     id: Mapped[str]=mapped_column(String(36),primary_key=True,default=uid)
     chat_id: Mapped[str]=mapped_column(ForeignKey('chats.id'),index=True)
     author_id: Mapped[str|None]=mapped_column(ForeignKey('users.id'),nullable=True)
@@ -140,7 +164,7 @@ class ProjectVersion(Base):
 
 class Deal(Base):
     __tablename__='deals'
-    __table_args__=(UniqueConstraint('project_id','provider_id'),)
+    __table_args__ = (UniqueConstraint('project_id', 'provider_id'), Index('ix_deals_chat_id', 'chat_id'))
     id: Mapped[str]=mapped_column(String(36),primary_key=True,default=uid)
     project_id: Mapped[str]=mapped_column(ForeignKey('projects.id'))
     customer_id: Mapped[str]=mapped_column(ForeignKey('users.id'),index=True)
@@ -148,6 +172,66 @@ class Deal(Base):
     chat_id: Mapped[str|None]=mapped_column(ForeignKey('chats.id'),nullable=True)
     status: Mapped[str]=mapped_column(String(24),default='invited')
     terms: Mapped[dict]=mapped_column(JSON,default=dict)
+class InboxNotice(Base):
+    __tablename__ = 'inbox_notices'
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class DealFeedback(Base):
+    __tablename__ = 'deal_feedback'
+    deal_id: Mapped[str] = mapped_column(ForeignKey('deals.id', ondelete='CASCADE'), primary_key=True)
+    author_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    subject_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    subject_role: Mapped[str] = mapped_column(String(20))
+    score: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ProviderSiteDraft(Base):
+    __tablename__ = 'provider_site_drafts'
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    revision: Mapped[str] = mapped_column(String(36))
+    site_url: Mapped[str] = mapped_column(String(2048))
+    company: Mapped[str | None] = mapped_column(String(160))
+    logo: Mapped[bytes | None] = mapped_column(LargeBinary)
+    expires: Mapped[datetime] = mapped_column(DateTime)
+
+
+class PilotSettlement(Base):
+    __tablename__ = 'pilot_settlements'
+    deal_id: Mapped[str] = mapped_column(ForeignKey('deals.id', ondelete='CASCADE'), primary_key=True)
+    terms_version: Mapped[int] = mapped_column(Integer)
+    price_rub: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(24))
+    checkout_url: Mapped[str | None] = mapped_column(String(2048))
+    payment_reference: Mapped[str | None] = mapped_column(String(160), unique=True)
+
+
+class SettlementEvent(Base):
+    __tablename__ = 'settlement_events'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    deal_id: Mapped[str] = mapped_column(ForeignKey('deals.id', ondelete='CASCADE'), index=True)
+    terms_version: Mapped[int] = mapped_column(Integer)
+    actor_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    action: Mapped[str] = mapped_column(String(24))
+    reference: Mapped[str | None] = mapped_column(String(160), unique=True)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class PilotDispute(Base):
+    __tablename__ = 'pilot_disputes'
+    pilot_id: Mapped[str] = mapped_column(ForeignKey('pilots.id', ondelete='CASCADE'), primary_key=True)
+    opened_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class DealVersion(Base):
     __tablename__ = 'deal_versions'
     deal_id: Mapped[str] = mapped_column(ForeignKey('deals.id', ondelete='CASCADE'), primary_key=True)
@@ -327,23 +411,23 @@ class TelegramCursor(Base):
     offset: Mapped[int] = mapped_column(Integer)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
-class LegalRegistry(Base):
-    __tablename__ = 'legal_registry'
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+class DispatchObservation(Base):
+    __tablename__ = 'dispatch_observations'
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    deal_id: Mapped[str] = mapped_column(ForeignKey('deals.id', ondelete='CASCADE'), index=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    learning_preview: Mapped[dict] = mapped_column(JSON,default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
-class LegalDocument(Base):
-    __tablename__ = 'legal_documents'
-    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
-    version: Mapped[str] = mapped_column(String(64), primary_key=True)
-    effective_at: Mapped[datetime] = mapped_column(DateTime)
-    text: Mapped[str] = mapped_column(Text)
-
-
-class LegalAcceptance(Base):
-    __tablename__ = 'legal_acceptances'
+class CompanyIdentity(Base):
+    __tablename__ = 'company_identities'
     user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
-    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
-    version: Mapped[str] = mapped_column(String(64), primary_key=True)
-    accepted_at: Mapped[datetime] = mapped_column(DateTime)
-    __table_args__ = (ForeignKeyConstraint(['kind','version'], ['legal_documents.kind','legal_documents.version']),)
+    role: Mapped[str] = mapped_column(String(20), primary_key=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    sources: Mapped[dict] = mapped_column(JSON, default=dict)
+    draft: Mapped[dict] = mapped_column(JSON, default=dict)
+    draft_logo: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)

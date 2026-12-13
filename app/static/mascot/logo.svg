@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 260" role="img" aria-labelledby="logo-title">
+<title id="logo-title">BizIT — БИЗИ в букве B</title>
+<g transform="translate(10 10)">
+<!-- B: the lower counter is solid brand red behind the mascot, with no background gap. -->
+<path fill="#E73446" fill-rule="evenodd" d="M0 0H98C145 0 173 24 173 62C173 85 161 104 144 114C173 125 188 146 188 176C188 216 158 240 107 240H0ZM43 35V91H96C117 91 130 81 130 63C130 45 117 35 96 35Z"/>
+<g transform="translate(14 91) scale(.60)"><defs>
+<linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#d4d8e2"/><stop offset=".24" stop-color="#777e90"/><stop offset=".65" stop-color="#515767"/><stop offset="1" stop-color="#8991a4"/></linearGradient>
+<linearGradient id="lightShell" x2=".8" y2="1"><stop stop-color="#f5f6fa"/><stop offset=".45" stop-color="#a9adb8"/><stop offset="1" stop-color="#555965"/></linearGradient>
+<radialGradient id="face" cx=".38" cy=".2" r=".9"><stop stop-color="#34343c"/><stop offset=".65" stop-color="#111217"/><stop offset="1" stop-color="#20232b"/></radialGradient>
+<linearGradient id="edge" x2=".7" y2="1"><stop stop-color="#c6c8d0"/><stop offset=".4" stop-color="#444650"/><stop offset=".7" stop-color="#ef3039"/><stop offset="1" stop-color="#555862"/></linearGradient>
+<linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff8580"/><stop offset=".35" stop-color="#ff343d"/><stop offset="1" stop-color="#b90d24"/></linearGradient>
+<radialGradient id="reflection" cx="0" cy=".85" r=".8"><stop stop-color="#ff4557" stop-opacity=".58"/><stop offset="1" stop-color="#ff2939" stop-opacity="0"/></radialGradient>
+</defs><g id="body-motion" class="body-motion"><g id="body"><path id="shell-layer" fill="url(#shell)" stroke="#b7bece" stroke-width="2.3" d="M22 133C25 80 98 37 178 26C222 20 240 43 239 91L233 153C229 203 200 226 142 227C75 229 18 204 22 133Z"/><path fill="url(#reflection)" d="M22 133C25 80 98 37 178 26C222 20 240 43 239 91L233 153C229 203 200 226 142 227C75 229 18 204 22 133Z"/><path fill="url(#face)" stroke="url(#edge)" stroke-width="1.7" d="M37 139C40 98 92 66 153 61C170 60 174 44 194 43C222 40 231 63 226 104L220 153C216 195 190 210 141 211C81 213 33 191 37 139Z"/><path d="M30 116C44 74 105 42 177 30" fill="none" stroke="#e5e6ee" stroke-opacity=".86" stroke-width="2.1" stroke-linecap="round"/></g>
+<g id="accent" class="accent"><path d="M175 58Q195 48 216 46Q228 45 231 56" fill="none" stroke="#790c1c" stroke-width="18" stroke-linecap="round"/><path d="M175 58Q195 48 216 46Q228 45 231 56" fill="none" stroke="url(#red)" stroke-width="13" stroke-linecap="round"/><path d="M175 54Q199 44 216 43" fill="none" stroke="#ffb0a7" stroke-width="1.2" stroke-linecap="round"/></g>
+<g class="eyes" fill="#fff4e9"><path d="M79 133 Q91 113 105 130" fill="none" stroke="#fff4e9" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M152 121 Q164 101 178 118" fill="none" stroke="#fff4e9" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></g><g class="mouth" fill="#fff4e9"><path d="M110 151 Q129 170 150 148" fill="none" stroke="#fff4e9" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g><g class="cheeks" fill="#ff6674" opacity=".55"><ellipse cx="77" cy="150" rx="8" ry="3.5"/><ellipse cx="182" cy="139" rx="8" ry="3.5"/></g></g></g>
+<!-- Custom vector outlines: no font dependencies. -->
+<g id="word-iz" fill="#171717"><circle cx="224" cy="24" r="23"/><path d="M203 73H245V240H203Z"/><path d="M269 73H405V107L322 205H405V240H265V206L348 108H269Z"/></g>
+<g fill="#E73446"><path d="M423 0H505V35H484V205H505V240H423V205H444V35H423Z"/><path d="M519 0H660V40H611V240H568V40H519Z"/></g>
+</g></svg>

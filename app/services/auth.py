@@ -14,7 +14,7 @@ def digest(value):
     return sha256(value.encode()).hexdigest()
 
 
-def get_session_user(request: Request, db: DBSession=Depends(get_db)):
+def get_user(request: Request, db: DBSession=Depends(get_db)):
     token = request.cookies.get(COOKIE, '')
     session = db.get(models.Session, digest(token)) if token else None
     if not session or session.expires <= models.now():
@@ -22,12 +22,6 @@ def get_session_user(request: Request, db: DBSession=Depends(get_db)):
     user = db.get(models.User, session.user_id)
     if not user:
         raise HTTPException(401, 'Войдите в аккаунт')
-    return user
-
-
-def get_user(user=Depends(get_session_user), db: DBSession=Depends(get_db)):
-    from app.services.legal import require_ready
-    require_ready(db, user)
     return user
 
 

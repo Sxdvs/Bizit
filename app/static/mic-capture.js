@@ -56,3 +56,5 @@ function watchMicrophone(monitor, stream, onSilence) {
         filter.disconnect();
     };
 }
+
+export { openVoiceMonitor, watchMicrophone, VOICE_RECORDING_LIMIT_MS };
