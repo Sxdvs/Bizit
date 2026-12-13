@@ -1,3 +1,4 @@
+import { tabFetch } from './tab-session.js';
 'use strict';
 
 const CHAT_TEXT_LIMIT = 12000;
@@ -9,7 +10,7 @@ let disposeChatInput = () => {};
 async function extractAttachment(chatId, blob, mime, allowRemote, signal) {
     const headers = {'Content-Type':mime,'X-BizIT-Request':'1'};
     if (allowRemote) headers['X-BizIT-Media-Consent'] = 'synthetic';
-    const response = await fetch('/api/chats/'+encodeURIComponent(chatId)+'/extract-text',{
+    const response = await tabFetch('/api/chats/'+encodeURIComponent(chatId)+'/extract-text',{
         method:'POST',headers,body:blob,signal,
     });
     const data = await response.json();

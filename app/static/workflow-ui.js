@@ -1,4 +1,5 @@
-import { api } from './api.js';
+import { tabUrl } from './tab-session.js';
+import { api } from './api.js?v=54';
 import { attachFormSubmit } from './forms.js?v=2';
 import { btn, el, panel, showError, txt, wrap } from './ui.js?v=40';
 
@@ -14,7 +15,9 @@ export const paymentLabels = {
 };
 
 const inboxLabels = {
-    new_order:'Опубликован подходящий заказ', invited:'Получено приглашение', applied:'Получен отклик',
+    provider_ready:'Исполнитель готов взять заказ. Подтвердите выбор или откажитесь.',
+    provider_declined:'Заказчик отказался от сотрудничества.',
+    matching_order:'Пришёл подходящий заказ', new_order:'Опубликован подходящий заказ', invited:'Получено приглашение', applied:'Получен отклик',
     matched:'Открыт проектный чат', declined:'Предложение отклонено',
 };
 
@@ -75,7 +78,7 @@ export function providerSitePanel(website, onSaved) {
             txt('Источник: '+result.site_url),
             useName ? el('label',{class:'checkfield'},useName,'Название: '+result.company) : txt('Название не найдено.'),
             useLogo ? el('label',{class:'checkfield'},useLogo,'Использовать логотип как фото профиля',
-                el('img',{src:result.logo_url,alt:'Предпросмотр логотипа',width:'64',height:'64'})) : null);
+                el('img',{src:tabUrl(result.logo_url),alt:'Предпросмотр логотипа',width:'64',height:'64'})) : null);
         attachFormSubmit(confirm,'Применить к профилю',async () => {
             const profile = await api('/me/provider-site','PUT',{
                 revision:result.revision,use_company:Boolean(useName?.checked),use_logo:Boolean(useLogo?.checked),

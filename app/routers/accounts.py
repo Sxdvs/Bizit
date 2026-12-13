@@ -45,14 +45,15 @@ def public_user(u, db):
     return result
 
 
-def login_session(u,request,response,db):
-    old=request.cookies.get(COOKIE)
+def login_session(u, request, response, db, *, cookie=None):
+    cookie = cookie or auth.session_cookie(request)
+    old=request.cookies.get(cookie)
     if old:
         sess=db.get(m.Session,digest(old))
         if sess: db.delete(sess)
     token=token_urlsafe(32)
     db.add(m.Session(token_hash=digest(token),user_id=u.id,expires=m.now()+timedelta(days=7)))
-    db.commit(); response.set_cookie(COOKIE,token,httponly=True,secure=config.COOKIE_SECURE,samesite='lax',max_age=7*86400,path='/')
+    db.commit(); response.set_cookie(cookie,token,httponly=True,secure=config.COOKIE_SECURE,samesite='lax',max_age=7*86400 if cookie == COOKIE else None,path='/')
     return public_user(u, db)
 
 
@@ -124,7 +125,7 @@ def complete_password_reset(body: s.PasswordResetComplete, request: Request, res
         raise HTTPException(422, 'Пароли не совпадают.')
     if not password_reset.complete(db, body.token, body.password, body.email):
         raise HTTPException(422, 'Временный пароль недействителен или истёк. Запросите новое письмо.')
-    response.delete_cookie(COOKIE, path='/', secure=config.COOKIE_SECURE, httponly=True, samesite='lax')
+    response.delete_cookie(auth.session_cookie(request), path='/', secure=config.COOKIE_SECURE, httponly=True, samesite='lax')
     return {'ok': True}
 
 
@@ -147,7 +148,10 @@ def oauth_start(provider: Literal['yandex', 'vk'], request: Request, response: R
         db.flush()
         db.add(m.OAuthAgreement(state_hash=state_hash, version=version))
     db.commit()
-    response.set_cookie('bizit_oauth_' + provider, state, max_age=oauth.TTL, httponly=True,
+    slot = request.headers.get('x-bizit-tab')
+    auth.cookie_name(slot)
+    binding = state + '.' + slot if slot else state
+    response.set_cookie('bizit_oauth_' + provider, binding, max_age=oauth.TTL, httponly=True,
                         secure=config.COOKIE_SECURE, samesite='lax',
                         path=f'/api/auth/oauth/{provider}/callback')
     return {'url': oauth.authorize_url(provider, state, verifier)}
@@ -174,7 +178,8 @@ def oauth_callback(provider: Literal['yandex', 'vk'], request: Request, db: DBSe
         if not isinstance(data, dict):
             return oauth_result(provider, 'expired')
     state = data.get('state')
-    cookie = request.cookies.get('bizit_oauth_' + provider, '')
+    cookie, _, slot = request.cookies.get('bizit_oauth_' + provider, '').partition('.')
+    session_name = auth.cookie_name(slot or None)
     if not isinstance(state, str) or not state.isascii() or len(state) != 43 or not cookie.isascii() or not compare_digest(state, cookie):
         return oauth_result(provider, 'expired')
     state_hash = digest(state)
@@ -204,7 +209,7 @@ def oauth_callback(provider: Literal['yandex', 'vk'], request: Request, db: DBSe
     identity = db.get(m.OAuthIdentity, identity_key)
     response = oauth_result(provider)
     if identity:
-        login_session(db.get(m.User, identity.user_id), request, response, db)
+        login_session(db.get(m.User, identity.user_id), request, response, db, cookie=session_name)
         return response
 
     if not email:
@@ -221,21 +226,21 @@ def oauth_callback(provider: Literal['yandex', 'vk'], request: Request, db: DBSe
         db.flush()
         db.add(m.OAuthIdentity(provider=provider, subject=subject, user_id=user.id))
         agreements.record(db, user.id, version)
-        login_session(user, request, response, db)
+        login_session(user, request, response, db, cookie=session_name)
     except IntegrityError:
         db.rollback()
         identity = db.get(m.OAuthIdentity, identity_key)
         if not identity:
             return oauth_result(provider, 'email_exists')
-        login_session(db.get(m.User, identity.user_id), request, response, db)
+        login_session(db.get(m.User, identity.user_id), request, response, db, cookie=session_name)
     return response
 
 
 @router.post('/api/auth/logout')
 def logout(request:Request,response:Response,db:DBSession=Depends(get_db)):
-    token=request.cookies.get(COOKIE,''); sess=db.get(m.Session,digest(token)) if token else None
+    token=request.cookies.get(auth.session_cookie(request),''); sess=db.get(m.Session,digest(token)) if token else None
     if sess: db.delete(sess); db.commit()
-    response.delete_cookie(COOKIE,path='/'); return {'ok':True}
+    response.delete_cookie(auth.session_cookie(request),path='/'); return {'ok':True}
 
 
 @router.get('/api/me')

@@ -257,7 +257,13 @@ class ProjectPublication(ProjectRevision):
     summary: str=Field(min_length=1,max_length=1200)
 
 
+class PreparedConfirmation(BaseModel):
+    version: int | None = None
+    share_history: bool = False
+
+
 class DealConsent(BaseModel):
+    share_history: bool = False
     consent_id: str=Field(min_length=1,max_length=36)
 
 

@@ -1,3 +1,4 @@
+import { tabFetch, tabUrl } from './tab-session.js';
 import {requestId as makeRequestId} from './request-id.js?v=40';
 'use strict';
 
@@ -55,7 +56,7 @@ function sandboxIcon(name) {
 }
 
 async function api(path = '', method = 'GET', body) {
-    const response = await fetch(endpoint+path,{
+    const response = await tabFetch(endpoint+path,{
         method,headers:{'Content-Type':'application/json','X-BizIT-Request':'1'},
         body:body === undefined ? undefined : JSON.stringify(body),
     });
@@ -124,8 +125,8 @@ function render(state) {
     picker.value = state.version;
     picker.addEventListener('change',() => load(picker.value).catch(error => {errorBox.textContent=error.message;}));
     const exports = element('div',{class:'sandbox-exports'},
-        element('a',{href:endpoint+'/csv'+lookup(state.version)},sandboxIcon('download'),'Скачать CSV'),
-        element('a',{href:endpoint+'/handoff'+lookup(state.version)},sandboxIcon('download'),'Скачать пакет передачи ZIP'));
+        element('a',{href:tabUrl(endpoint+'/csv'+lookup(state.version))},sandboxIcon('download'),'Скачать CSV'),
+        element('a',{href:tabUrl(endpoint+'/handoff'+lookup(state.version))},sandboxIcon('download'),'Скачать пакет передачи ZIP'));
     const acquisition = state.acquisition;
     root.closest('.sandbox').dataset.template = acquisition ? 'acquisition' : 'invoice';
     const panels = [

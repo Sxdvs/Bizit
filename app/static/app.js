@@ -1,22 +1,25 @@
+import {preparedCard, providerChoice, watchPrepared} from './prepared.js?v=56';
+import { claimTab, tabFetch, tabUrl } from './tab-session.js';
 import {requestId as makeRequestId} from './request-id.js?v=40';
 import {makeBrand, stageMascot, landMascot, cancelFlight} from './mascot/brand.js?v=36';
 import {BizAI} from './mascot/bizai.js?v=36';
 import {makeMascotInteractive} from './mascot/interactions.js?v=36';
-import {companyPanel} from './company-profile.js?v=40';
-import { api } from './api.js';
-import { renderRecovery } from './auth-recovery.js?v=37';
+import {companyPanel} from './company-profile.js?v=54';
+import { api } from './api.js?v=54';
+import { renderRecovery } from './auth-recovery.js?v=54';
 import { passwordField, passwordsMatch } from './auth-fields.js?v=37';
 import { evidenceFileData } from './file-data.js';
 import { buildDemoChats, demoChatMessages, sendDemoMessage } from './demo-chats.js?v=53';
 import { PROVIDER_FIELDS, attachFormSubmit, completenessCard, draftSources, editDetails,
     labels, readable, recordFields } from './forms.js?v=40';
-import { sandboxButton } from './sandbox-link.js?v=29';
+import { sandboxButton } from './sandbox-link.js?v=54';
 import { brand, btn, el, icon, iconButton, panel, reportHeading, showError, themeButton, txt, wrap, preference } from './ui.js?v=40';
 
 const root=document.querySelector('#root');let me=null,chats=[],deals=[],active=null,view='chat',authMode='login',health=null;
 let disposeComposer = () => {};
 let disposeGate = () => {};
 let stopWatchingDeal = () => {};
+let stopPrepared = () => {};
 let entranceOrigin = null;
 function enterMascot(target) {
     const origin=entranceOrigin; entranceOrigin=null;
@@ -56,7 +59,7 @@ async function checkBrowserAccount() {
     active = null;
     chatDrafts.clear();
     await start();
-    showError(new Error('В этой вкладке сменился аккаунт. Для двух ролей используйте отдельные окна входа.'));
+    showError(new Error('Аккаунт или роль изменились. Проверьте открытый профиль.'));
     return false;
 }
 
@@ -115,6 +118,7 @@ async function telegramProfile() {
 function gate() {
     renderVersion++;
     stopWatchingDeal();
+    stopPrepared();
     disposeComposer();
     const error = el('div', {id:'error', class:'error', role:'alert'});
     cancelFlight();
@@ -292,12 +296,13 @@ async function openChat(id) {
         root.querySelector('.drawer-close')?.click();
         return;
     }
+    if (!chats.some(chat => chat.id === id) && !id.startsWith('demo:')) await refresh();
     active = id;
     view = 'chat';
     await render();
 }
 
-function watchAcceptedDeal(deal, origin, onClosed) {
+function watchAcceptedDeal(deal, origin, onChanged) {
     if (renderVersion !== origin) return;
     stopWatchingDeal();
     let checking = false;
@@ -312,9 +317,9 @@ function watchAcceptedDeal(deal, origin, onClosed) {
             if (currentDeal?.chat_id) {
                 await refresh();
                 if (activeWatch()) await openChat(currentDeal.chat_id);
-            } else if (['declined','cancelled'].includes(currentDeal?.status)) {
+            } else if (currentDeal?.status !== deal.status) {
                 stop();
-                await onClosed?.();
+                await onChanged?.();
             }
         } catch { /* Retry while the user is still on the same screen. */ }
         finally { checking = false; }
@@ -355,6 +360,7 @@ function showDeleteChat(chat, onRemoved) {
 async function render() {
     const version = ++renderVersion;
     stopWatchingDeal();
+    stopPrepared();
     cancelFlight();
     if(entranceOrigin)stageMascot(entranceOrigin);
     disposeGate();
@@ -363,7 +369,9 @@ async function render() {
     disposeComposer = () => {};
     const current = () => renderVersion === version;
     const chatId = active;
-    if (view === 'profile') {
+    const prepared = chats.find(chat => chat.id === chatId)?.context?.example;
+    const presentation = chats.some(chat => chat.context?.example);
+    if (view === 'profile' || prepared) {
         await refresh();
         if (!current()) return;
     }
@@ -372,7 +380,7 @@ async function render() {
     let demoThreads;
 
     function drawHistory() {
-        demoThreads = buildDemoChats(chats, me.role);
+        demoThreads = presentation ? [] : buildDemoChats(chats, me.role);
         const entries = [...chats, ...demoThreads];
         const groups = [['Диалоги с ИИ', false], ['Проектные чаты', true]];
         const sections = groups.map(([label, shared]) => {
@@ -381,7 +389,7 @@ async function render() {
                 const open = btn(chat.title, wrap(() => openChat(chat.id)), 'chat-link');
                 if (isActive) open.setAttribute('aria-current', 'page');
                 if (chat.kind === 'demo') open.title = chat.title+' · Демо-чат';
-                const remove = shared ? null : iconButton('trash', 'Удалить чат: '+chat.title, () => {
+                const remove = shared || chat.context?.example ? null : iconButton('trash', 'Удалить чат: '+chat.title, () => {
                     showDeleteChat(chat, wrap(async () => {
                         refreshVersion++;
                         chatDrafts.delete(chat.id);
@@ -472,7 +480,7 @@ async function render() {
     const inChat = view === 'chat';
     const demoChat = inChat && demoThreads.find(chat => chat.id === chatId);
     const privateChat = inChat && chats.some(chat => chat.id === chatId && chat.kind !== 'project');
-    const mascotHost = privateChat ? btn('Привет, BizAI', () => {}, 'mascot-host') : null;
+    const mascotHost = privateChat && !prepared ? btn('Привет, BizAI', () => {}, 'mascot-host') : null;
     if (mascotHost) {
         mascotHost.setAttribute('aria-label', 'Поздороваться с BizAI');
         mascotHost.title = 'Поздороваться с BizAI';
@@ -481,21 +489,55 @@ async function render() {
     const title = el('div', {class:'top-label'},
         inChat ? threadTitle : el('b', {}, 'Мой профиль'),
         demoChat ? el('small', {class:'demo-chat-label'}, 'Демо-чат') : null,
-        privateChat && !health?.ai_configured ? el('small', {}, 'AI не подключён') : null);
+        prepared ? el('small',{},me.role === 'provider' ? 'Исполнитель · учебная анкета' : 'Заказчик · учебный заказ')
+            : privateChat && !health?.ai_configured ? el('small', {}, 'AI не подключён') : null);
     const identity = el('div', {class:'assistant-identity'}, drawer, title);
     const theme = themeButton();
     const exit = iconButton('logout','Выйти',wrap(logout),'top-exit',true);
     const topActions = el('div', {class:'top-actions'}, theme, exit);
     const top = el('header', {class:'top'}, identity, el('div', {class:'thread-illustration', 'aria-hidden':'true'}), topActions);
-    const workArea = el('section', {class:privateChat ? 'work has-mascot' : 'work'}, top, main);
+    const workArea = el('section', {class:mascotHost ? 'work has-mascot' : 'work'}, top, main);
     root.replaceChildren(el('div', {class:'shell'}, side, backdrop, workArea));
     setWidth(width,false);
     showTelegramPairing();
     inner.append(el('div', {id:'error', class:'error', role:'alert'}));
     if (!inChat) {
-        const [workflow] = await Promise.all([import('./workflow-ui.js?v=29'), import('./report-art.js?v=2')]);
+        const [workflow] = await Promise.all([import('./workflow-ui.js?v=56'), import('./report-art.js?v=2')]);
         if (current()) await profile(inner, syncAccountButton, workflow);
         return;
+    }
+    let updatePrepared = () => {};
+    if (presentation) {
+        const banner = el('div',{class:'order-alert',role:'status'});
+        top.after(banner);
+        function updateBanner() {
+            const incoming = deals.find(d => d.terms.example && isIncomingDeal(d) && d.terms.example !== prepared);
+            const target = incoming && chats.find(c => c.context?.example === incoming.terms.example);
+            banner.replaceChildren();
+            if (incoming && target) banner.append(
+                el('strong',{},incoming.status === 'awaiting_customer'
+                    ? 'Исполнитель готов взять заказ · '+incoming.terms.provider_name
+                    : 'Пришёл подходящий заказ · '+incoming.terms.passport.process),
+                btn(incoming.status === 'awaiting_customer' ? 'Выбрать исполнителя' : 'Посмотреть заказ',
+                    wrap(()=>openChat(target.id))));
+        }
+        updateBanner();
+        stopPrepared = watchPrepared(async () => {
+            const before = refreshVersion;
+            const incoming = await api('/deals');
+            if (!current() || before !== refreshVersion || JSON.stringify(incoming) === JSON.stringify(deals)) return;
+            const opened = incoming.find(d => d.chat_id && d.terms.example &&
+                !deals.some(old => old.chat_id === d.chat_id));
+            const refreshed = opened ? await api('/chats') : null;
+            if (!current() || before !== refreshVersion) return;
+            if (refreshed) { chats = refreshed; drawHistory(); }
+            deals = incoming;
+            syncAccountButton();
+            updateBanner();
+            if (opened && opened.terms.example === prepared) {
+                await openChat(opened.chat_id);
+            } else updatePrepared();
+        });
     }
     if (!chatId) {
         const provider = me.role === 'provider';
@@ -517,14 +559,14 @@ async function render() {
     const chatPath = '/chats/'+chatId;
     const historyPath = chatPath+'/messages?limit=50';
     const panelQuery = privateChat ? '' : '&include_panels=true';
-    const privateModules = privateChat ? Promise.all([
-        import('./mascot/bizai.js?v=36'), import('./mascot/interactions.js?v=36'), import('./chat-voice.js?v=36'),
+    const privateModules = mascotHost ? Promise.all([
+        import('./mascot/bizai.js?v=36'), import('./mascot/interactions.js?v=36'), import('./chat-voice.js?v=54'),
     ]) : null;
     const accountId = me.id;
     const [data, {chatComposer, followUpCard}, privateFeatures, projectFeatures] = await Promise.all([
         demoChat ? {chat:demoChat, messages:demoChatMessages(accountId,demoChat)} : api(historyPath+panelQuery),
-        import('./chat-composer.js?v=52'), privateModules,
-        privateChat || demoChat ? null : import('./project-panels.js?v=46'), import('./report-art.js?v=2'),
+        import('./chat-composer.js?v=54'), privateModules,
+        privateChat || demoChat ? null : import('./project-panels.js?v=54'), import('./report-art.js?v=2'),
     ]);
     if (!current()) return;
     const mascot = privateFeatures ? new privateFeatures[0].BizAI(mascotHost) : null;
@@ -554,7 +596,7 @@ async function render() {
         txt(data.chat.kind === 'project' ? 'Сообщения видны участникам проекта.'
             : data.chat.kind === 'diagnostic' ? (health?.ai_configured
                 ? 'Расскажите, что хотите улучшить. BizAI задаст короткие вопросы и сам соберёт заказ.'
-                : 'Для создания заказа в чате подключите BizAI.')
+                : 'Заполните три поля заказа ниже. Для диалога с ИИ подключите BizAI.')
             : health?.ai_configured ? 'Начните с конкретного примера. BizAI задаст уточняющий вопрос.' : 'Заполните профиль вручную.')));
     if (data.chat.kind === 'scoring' && health?.ai_configured) {
         const prompts = [['Рассказать о команде', 'Наша команда занимается…'], ['Описать кейс', 'Один из наших проектов — …']];
@@ -593,13 +635,21 @@ async function render() {
     const seen = new Set();
     let activeFollowUp;
 
+    const projectDeal = data.chat.kind === 'project' && deals.find(deal => deal.chat_id === chatId);
+    const isCustomer = projectDeal ? projectDeal.customer_id === accountId : me.role === 'customer';
+    const peerLabel = isCustomer ? 'Исполнитель' : 'Заказчик';
+
     function bubble(message, fresh, finalReport) {
+        const archive = {
+            customer_user:'История заказа · Заказчик', customer_ai:'История заказа · BizAI',
+            provider_user:'История анкеты · Исполнитель', provider_ai:'История анкеты · BizAI',
+        }[message.role];
         const scoring = data.chat.kind === 'scoring';
         const item = el('article', {class:'bubble '+(message.mine ? 'mine' : 'other')+
-            (fresh ? ' fresh' : '')+(finalReport && scoring ? ' report-card report-message' : '')},
+            (archive ? ' archived' : '')+(fresh ? ' fresh' : '')+(finalReport && scoring ? ' report-card report-message' : '')},
             finalReport && scoring ? reportHeading('matching','Черновик профиля','BizAI')
-                : el('small', {class:'message-name'}, message.mine ? 'Вы'
-                    : demoChat ? demoChat.title : message.role==='assistant' ? 'BizAI' : 'Собеседник'),
+                : el('small', {class:'message-name'}, archive || (message.mine ? 'Вы'
+                    : demoChat ? demoChat.title : message.role === 'assistant' ? 'BizAI' : peerLabel)),
             el('div', {class:'message-text'}, message.text),
             message.role === 'assistant' && health?.speech_enabled ? voice?.buttons(message.id) : null);
         return item;
@@ -626,6 +676,10 @@ async function render() {
         }
         if (prepend) list.prepend(...added);
         else list.append(...added);
+        if (data.chat.context?.merged_history && !list.querySelector('.history-end')) {
+            const last = list.querySelectorAll('.archived');
+            if (last.length) last[last.length-1].after(el('div',{class:'history-end'},'Начало общего чата'));
+        }
         welcome.hidden = !!list.childElementCount;
         return added;
     }
@@ -681,6 +735,26 @@ async function render() {
         details.replaceChildren();
         const context = chat.context;
         if (chat.kind === 'diagnostic') {
+            if (context.order_intake) {
+                if (!existing || existing.status === 'draft') {
+                    const fields = [['process','Текущий процесс'],['pain','Проблема'],['goal','Цель']];
+                    const form = editDetails('Заполнить заказ вручную', existing?.passport || {}, fields, async value => {
+                        await api(chatPath+'/passport?version='+(existing?.version || 0),'PUT',
+                            {...existing?.passport, ...value});
+                        await reloadDetails();
+                    });
+                    form.querySelectorAll('input').forEach(input => {input.required = true;});
+                    form.open = !existing && !health?.ai_configured;
+                    details.append(form);
+                }
+                if (existing && ['process','pain','goal'].every(k => existing.passport[k]?.trim())) {
+                    const slot = el('div', {'aria-live':'polite'});
+                    details.append(slot);
+                    if (context.interview?.outcome !== 'recommendation') details.append(orderSummary(existing.passport,true));
+                    watchDirect(existing, slot, detailsLifetime.signal, context.interview?.outcome === 'recommendation');
+                    if (context.interview?.outcome !== 'recommendation') return;
+                }
+            }
             if (existing && context.quick_diagnostic && context.interview?.outcome === 'recommendation') {
                 const target = el('div', {'aria-live':'polite'}, txt('Загружаем заказ…'));
                 details.append(target);
@@ -694,26 +768,82 @@ async function render() {
         }
         if (chat.kind === 'scoring') details.append(incomingOrders());
         if (chat.kind === 'scoring' && context.provider) {
-            const saved = el('p',{class:'profile-save-status',role:'status'});
+
             details.append(el('section',{class:'report-card'},
                 reportHeading('matching','Черновик профиля'), readable(context.provider, PROVIDER_FIELDS),
                 draftSources(context, PROVIDER_FIELDS), completenessCard(chat.profile_completeness),
                 el('div',{class:'row'},btn('Сохранить профиль', wrap(async () => {
                     me = await api('/me/provider-profile', 'PUT', context.provider);
-                    saved.textContent = 'Профиль сохранён.';
-                }), 'primary'), saved)));
+                    await reloadDetails();
+                    if (current()) details.prepend(el('p',{role:'status'},'Профиль сохранён.'));
+                }), 'primary'))));
             if (buildDemoChats([chat],me.role).length) details.append(txt('Демо-чаты доступны в разделе «Проектные чаты».'));
         }
         if (chat.kind === 'scoring' && me.role === 'provider') {
-            details.append(editDetails('Заполнить профиль вручную', context.provider || me.profile || {}, PROVIDER_FIELDS, async value => {
+            details.append(completenessCard(me.profile_completeness));
+            details.append(editDetails('Заполнить профиль вручную', me.profile?.company ? me.profile : context.provider || {}, PROVIDER_FIELDS, async value => {
                 me = await api('/me/provider-profile', 'PUT', value);
                 await reloadDetails();
+                if (current()) details.prepend(el('p',{role:'status'},'Профиль сохранён.'));
             }));
+            const invite = context.direct_invite;
+            const email = el('input',{type:'email',required:'',placeholder:'customer@example.test'});
+            email.value = invite?.email || '';
+            async function change(share) {
+                if (share && !email.reportValidity()) return;
+                if (!await checkBrowserAccount()) return;
+                await api(chatPath+'/direct-invite','PUT',{email:email.value,share_history:share});
+                await reloadDetails();
+            }
+            const ready = me.profile_completeness?.filled === me.profile_completeness?.total;
+            const box = el('section',{class:'panel'},el('h2',{},'Чат с заказчиком'),
+                invite ? txt('Приглашение для '+invite.email+' действует до первого подключения или изменения профиля.') : null,
+                !ready ? txt('Заполните команду, отрасли, навыки, портфолио, цену, старт и длительность работ.') : null,
+                ready ? el('label',{class:'field'},'Почта заказчика',email) : null,
+                ready ? txt('Заказчик увидит всю историю этого диалога с BizAI на момент приглашения, название команды, навыки, цену и сроки.') : null,
+                ready ? btn('Разрешить чат и передать историю',wrap(() => change(true)),'primary') : null,
+                invite ? btn('Отозвать приглашение',wrap(() => change(false))) : null);
+            details.append(box);
+            if (invite) {
+                const signal = detailsLifetime.signal;
+                const timer = setInterval(async () => {
+                    if (signal.aborted || document.hidden) return;
+                    try {
+                        const state = await api(chatPath+'/state');
+                        if (!signal.aborted && !state.chat.context.direct_invite) {
+                            await refresh();
+                            if (!signal.aborted) {drawHistory(); await reloadDetails();}
+                        }
+                    } catch { /* Retry after reconnecting. */ }
+                },3000);
+                signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
+            }
         }
     }
 
     append(data.messages);
     list.setAttribute('aria-live', 'polite');
+    if (prepared) {
+        entranceOrigin = null;
+        cancelFlight();
+        updatePrepared = () => {
+            const deal = deals.find(d => d.terms.example === prepared);
+            details.replaceChildren(preparedCard(data.chat,data.project,deal,{
+                reload:async () => {
+                    if (!current()) return;
+                    const user = await api('/me');
+                    if (!current()) return;
+                    me = user;
+                    await render();
+                },
+                enter:openChat,
+                respond:entry => dealActions(entry,updatePrepared),
+            }));
+            scroll();
+        };
+        updatePrepared();
+        return;
+    }
     const inputs = chatComposer(data.chat, {
         sent, preview, clearPreview, voice, health, chatDrafts,
         sendDraft:demoChat ? (chat,draft) => sendDemoMessage(accountId,chat,draft) : undefined,
@@ -721,6 +851,9 @@ async function render() {
     disposeInputs = inputs.dispose;
     const compose = el('div', {class:'dock-inner'}, voice?.status, inputs.status, inputs.retry, inputs.voiceOptions, inputs.review,
         el('div', {class:'composer'}, inputs.textarea, el('div', {class:'composer-actions'}, inputs.tools, inputs.send)));
+    if (data.chat.context?.merged_history) {
+        compose.prepend(el('small',{class:'live-chat-label'},'Общий чат · только заказчик и исполнитель · без ИИ'));
+    }
     const mascotDock = mascotHost ? el('div', {class:'mascot-anchor'}, mascotHost, voice?.cloud) : null;
     workArea.append(el('div', {class:'composer-dock'}, el('div', {class:'dock-layout'}, mascotDock, compose)));
     if(mascot) enterMascot(mascot.root); else {entranceOrigin=null;cancelFlight();}
@@ -728,7 +861,10 @@ async function render() {
         const {termsPanel, pilotPanel, projectBrief, watchProject} = projectFeatures;
         const terms = termsPanel(chatId), pilot = pilotPanel(chatId);
         const brief = projectBrief(chatId, me.role);
-        details.append(brief.node, terms.node, pilot.node);
+        if (data.chat.context.merged_history) {
+            details.append(el('details',{class:'panel'},el('summary',{},'Материалы и условия проекта'),
+                brief.node,terms.node,pilot.node));
+        } else details.append(brief.node, terms.node, pilot.node);
         function panelUpdate() {
             const showBrief = brief.prepare(), showTerms = terms.prepare(), showPilot = pilot.prepare();
             return panels => {
@@ -787,6 +923,51 @@ function orderSummary(passport, showProcess = true) {
             el('dt',{},'Как поймём, что стало лучше'), el('dd',{},howToCheck)));
 }
 
+function watchDirect(project, slot, signal, hasOrderCard) {
+    const path = '/projects/'+project.id+'/direct';
+    let previous, busy = false;
+    async function update() {
+        if (busy || signal.aborted || document.hidden) return;
+        busy = true;
+        try {
+            const result = await api(path);
+            if (signal.aborted || previous === JSON.stringify(result)) return;
+            previous = JSON.stringify(result);
+            async function enter(id) {
+                await refresh();
+                if (!signal.aborted) await openChat(id);
+            }
+            if (hasOrderCard && (result.pending || result.chat_id || !result.options.length)) {
+                slot.replaceChildren();
+                return;
+            }
+            if (result.pending) {
+                slot.replaceChildren(txt('По заказу уже отправлено приглашение.'));
+                return;
+            }
+            if (result.chat_id) {
+                slot.replaceChildren(btn('Войти в чат с исполнителем',wrap(() => enter(result.chat_id)),'primary'));
+                clearInterval(timer);
+                return;
+            }
+            slot.replaceChildren(...result.options.map(option => el('section',{class:'panel'},
+                el('h2',{},option.name),txt(option.skills.join(', ')),
+                txt('Анкета от '+new Date(option.date+'Z').toLocaleString()),
+                btn('Войти в чат с исполнителем',wrap(async () => {
+                    if (!confirm('Передать «'+option.name+'» заказ и всю историю этого диалога с BizAI? Копия останется в общем чате.')) return;
+                    if (!await checkBrowserAccount() || signal.aborted) return;
+                    const result = await api(path,'POST',{token:option.token,version:project.version,share_history:true});
+                    await enter(result.chat_id);
+                }),'primary'))));
+            if (!result.options.length) slot.append(txt('Заказ сохранён. Когда исполнитель разрешит чат для вашей почты, здесь появится кнопка входа.'));
+        } catch { previous = null; slot.replaceChildren(txt('Проверяем подключение…')); }
+        finally { busy = false; }
+    }
+    const timer = setInterval(update,3000);
+    signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
+    update();
+}
+
 async function loadOrder(project, target, signal) {
     const endpoint = '/projects/'+project.id;
     const reload = () => loadOrder(project, target, signal);
@@ -794,16 +975,19 @@ async function loadOrder(project, target, signal) {
         const result = await api(endpoint+'/recommendation');
         if (signal.aborted) return;
         const {candidate, deal} = result;
-        const status = deal?.chat_id ? 'Исполнитель принял заказ'
+        const decision = deal?.status === 'awaiting_customer'
+            ? (await api('/deals')).find(entry => entry.id === deal.id && entry.status === deal.status) : null;
+        if (signal.aborted) return;
+        const status = deal?.chat_id ? 'Общий чат открыт'
             : deal?.status === 'invited' ? 'Заказ отправлен. Ждём ответа исполнителя.' : null;
         const origin = renderVersion;
-        if (deal?.status === 'invited') watchAcceptedDeal(deal, origin, reload);
+        if (deal?.status === 'invited' || deal?.status === 'awaiting_customer') watchAcceptedDeal(deal, origin, reload);
         const sendOrder = btn(result.closed_offers?.length ? 'Отправить другому исполнителю' : 'Отправить заказ',
             wrap(async () => {
                 if (!await checkBrowserAccount() || signal.aborted) return;
                 sendOrder.disabled = true;
                 try {
-                    const order = await api(endpoint+'/request-offer','POST',{version:project.version});
+                    const order = await api(endpoint+'/request-offer','POST',{version:project.version,candidate_id:candidate.id});
                     if (order.chat_id && !signal.aborted) {
                         await refresh();
                         if (!signal.aborted) await openChat(order.chat_id);
@@ -815,8 +999,11 @@ async function loadOrder(project, target, signal) {
             }), 'primary');
         target.replaceChildren(el('section', {class:'report-card order-card'},
             el('h2',{},'Ваш заказ'), orderSummary(project.passport),
-            result.closed_offers?.length ? txt('Предыдущий исполнитель отказался от заказа.') : null,
-            candidate && (result.can_request || deal) ? txt('Исполнитель · '+candidate.name) : null,
+            result.customer_declined ? txt('Вы отказались от исполнителя. Общий чат не создан.')
+                : result.closed_offers?.length ? txt('Предыдущий исполнитель отказался от заказа.') : null,
+            decision ? providerChoice(decision) : null,
+            decision ? dealActions(decision,reload) : null,
+            candidate && !decision && (result.can_request || deal) ? txt('Исполнитель · '+candidate.name) : null,
             status ? el('p',{role:'status'},status) : null,
             !candidate || (!result.can_request && !deal) ? txt(result.reason || 'Продолжите разговор с BizAI, чтобы уточнить заказ.') : null,
             result.can_request ? sendOrder : null,
@@ -896,7 +1083,7 @@ function opportunitiesPanel() {
 
 function initialsAvatar(name) {
     return el('span',{class:'match-avatar','aria-hidden':'true'},
-        name.trim().split(/\s+/).slice(0,2).map(word=>word[0] || '').join('').toUpperCase() || '•');
+        (name.match(/[\p{L}\p{N}]+/gu) || []).slice(0,2).map(word=>word[0]).join('').toUpperCase() || '•');
 }
 
 function opportunityCard(card) {
@@ -939,32 +1126,16 @@ function opportunityCard(card) {
 
 function isIncomingDeal(deal) {
     return deal.status === 'invited' && deal.provider_id === me.id && me.role === 'provider' ||
-        deal.status === 'applied' && deal.customer_id === me.id && me.role === 'customer';
+        ['applied','awaiting_customer'].includes(deal.status) && deal.customer_id === me.id && me.role === 'customer';
 }
 
-function dealCard(deal, onChanged) {
+function dealActions(deal, onChanged) {
     const incoming = isIncomingDeal(deal);
-    const pending = ['invited','applied'].includes(deal.status);
+    const choosing = deal.status === 'awaiting_customer';
+    const pending = choosing || ['invited','applied'].includes(deal.status);
     const application = deal.status === 'applied' || !!deal.terms.publication;
     const order = !!deal.terms.order_intake;
     const sender = application ? deal.provider_id : deal.customer_id;
-    const task = deal.terms.publication || deal.terms.passport || {};
-    const direction = (sender === me.id ? 'Исходящий' : 'Входящий') + ' отклик';
-    const kind = application ? direction : order ? (sender === me.id ? 'Отправленный заказ' : 'Входящий заказ')
-        : (sender === me.id ? 'Исходящее' : 'Входящее') + ' приглашение';
-    const statuses = {negotiation:'Общий чат открыт',agreed:'Условия согласованы',
-        in_progress:'Пилот в работе',review:'Пилот на проверке',accepted:'Пилот принят',
-        rejected:'Пилот отклонён',cancelled:'Отменено',declined:'Отклонено'};
-    const status = pending ? (incoming ? 'Ждёт вашего решения' : 'Ожидает ответа') :
-        statuses[deal.status] || (deal.chat_id ? 'Общий чат открыт' : 'Завершено');
-    const tone = incoming ? 'attention' : pending ? 'waiting' :
-        ['declined','cancelled','rejected'].includes(deal.status) ? 'closed' : 'active';
-    const name = deal.counterparty_name || (me.id === deal.customer_id ? deal.terms.provider_name : null);
-    const title = order ? task.process || 'Заказ'
-        : task.title || (task.industry ? 'Задача · '+task.industry : 'Проект '+deal.project_id.slice(0,8));
-    const description = task.summary || task.goal;
-    const budget = task.budget_rub === 0 ? 'Бесплатный пилот' : task.budget_rub == null ? 'Не указан' :
-        new Intl.NumberFormat('ru-RU').format(task.budget_rub)+' ₽';
     const consent = deal.terms.consent_id ? {consent_id:deal.terms.consent_id} : undefined;
     const actions = el('footer',{class:'deal-card-actions'});
     let responding = false;
@@ -974,14 +1145,15 @@ function dealCard(deal, onChanged) {
         const buttons = [...actions.querySelectorAll('button')];
         buttons.forEach(button => {button.disabled = true;});
         try {
-            const result = await api('/deals/'+deal.id+'/'+action,'POST',consent);
-            if (action === 'accept') {
+            const body = action === 'accept' && deal.terms.example ? {...consent,share_history:true} : consent;
+            const result = await api('/deals/'+deal.id+'/'+action,'POST',body);
+            if (result.chat_id) {
                 await refresh();
                 await openChat(result.chat_id);
             } else {
                 refreshVersion++;
                 deals = deals.map(item => item.id === deal.id ? {...item, ...result} : item);
-                onChanged();
+                await onChanged();
             }
         } finally {
             responding = false;
@@ -989,26 +1161,62 @@ function dealCard(deal, onChanged) {
         }
     }
     if (pending && incoming) actions.append(
-        btn(order ? 'Принять заказ' : application ? 'Принять отклик' : 'Принять приглашение',wrap(() => respond('accept')),'primary'),
-        btn(order ? 'Отказаться' : 'Отклонить',wrap(() => respond('decline'))));
-    if (pending && sender === me.id) actions.append(
+        btn(choosing ? 'Принять исполнителя' : order ? 'Принять заказ' : application ? 'Принять отклик' : 'Принять приглашение',wrap(() => respond('accept')),'primary'),
+        btn(choosing || order ? 'Отказаться' : 'Отклонить',wrap(() => respond('decline'))));
+    if (pending && !choosing && sender === me.id) actions.append(
         btn(order ? 'Отозвать заказ' : application ? 'Отозвать отклик' : 'Отозвать приглашение',wrap(() => respond('cancel'))));
-    if (deal.chat_id) actions.append(btn('Открыть чат',wrap(() => openChat(deal.chat_id)),'primary'));
+    if (deal.chat_id) {
+        const open = btn('Открыть чат', wrap(() => openChat(deal.chat_id)), 'primary');
+        open.append(icon('arrow'));
+        actions.append(open);
+    }
+    return actions;
+}
+
+function dealCard(deal, heading, onChanged) {
+    const incoming = isIncomingDeal(deal);
+    const choosing = deal.status === 'awaiting_customer';
+    const pending = choosing || ['invited','applied'].includes(deal.status);
+    const application = deal.status === 'applied' || !!deal.terms.publication;
+    const order = !!deal.terms.order_intake;
+    const sender = application ? deal.provider_id : deal.customer_id;
+    const task = deal.terms.publication || deal.terms.passport || {};
+    const direction = (sender === me.id ? 'Исходящий' : 'Входящий') + ' отклик';
+    const kind = application ? direction : (sender === me.id ? 'Исходящее' : 'Входящее') + ' приглашение';
+    const statuses = {negotiation:'Общий чат открыт',agreed:'Условия согласованы',
+        in_progress:'Пилот в работе',review:'Пилот на проверке',accepted:'Пилот принят',
+        rejected:'Пилот отклонён',cancelled:'Отменено',declined:'Отклонено'};
+    const status = deal.terms.customer_declined ? (me.id === deal.customer_id ? 'Вы отказались' : 'Заказчик отказался')
+        : choosing && !incoming ? 'Ждём решения заказчика'
+        : pending ? (incoming ? 'Ждёт вашего решения' : 'Ожидает ответа') :
+        statuses[deal.status] || (deal.chat_id ? 'Общий чат открыт' : 'Завершено');
+    const tone = incoming ? 'attention' : pending ? 'waiting' :
+        ['declined','cancelled','rejected'].includes(deal.status) ? 'closed' : 'active';
+    const name = deal.counterparty_name || (me.id === deal.customer_id ? deal.terms.provider_name : null);
+    const title = order ? task.process || 'Заказ'
+        : task.title || (task.industry ? 'Задача · '+task.industry : 'Проект '+deal.project_id.slice(0,8));
+    const description = task.summary || task.goal;
+    const budget = task.budget_rub === 0 ? 'Бесплатный пилот' : task.budget_rub == null ? 'Не указан' :
+        new Intl.NumberFormat('ru-RU').format(task.budget_rub)+' ₽';
+    const facts = !order || task.budget_rub != null || task.deadline_days != null ? el('dl',{class:'deal-facts'},
+        !order || task.budget_rub != null ? el('div',{},el('dt',{},'Бюджет пилота'),el('dd',{},budget)) : null,
+        !order || task.deadline_days != null ? el('div',{},el('dt',{},'Срок'),
+            el('dd',{},task.deadline_days == null ? 'Не указан' : task.deadline_days+' дн.')) : null,
+        task.title && task.industry ? el('div',{},el('dt',{},'Отрасль'),el('dd',{},task.industry)) : null) : null;
     return el('article',{class:'deal-card','data-tone':tone},
-        el('header',{class:'deal-card-top'},initialsAvatar(name || task.industry || title),
-            el('div',{class:'deal-card-title'},el('small',{},kind),el('h3',{},title),
-                name ? el('small',{},(me.id === deal.customer_id ? 'Исполнитель · ' : 'Заказчик · ')+name) : null),
-            el('span',{class:'deal-badge'},status)),
+        el('header',{class:'deal-heading'},heading,el('span',{class:'deal-badge'},status)),
+        el('div',{class:'deal-card-top'},initialsAvatar(name || task.industry || title),
+            el('div',{class:'deal-card-title'},order ? null : el('small',{},kind),el('h3',{},title),
+                name ? el('small',{},me.id === deal.customer_id ? 'Исполнитель' : 'Заказчик',
+                    el('span',{class:'deal-party'},name)) : null)),
         order ? orderSummary(task, false) : description ? el('details',{class:'deal-description'},
             el('summary',{},'Описание задачи'),txt(description)) : null,
-        !order || task.budget_rub != null || task.deadline_days != null ? el('dl',{class:'deal-facts'},
-            !order || task.budget_rub != null ? el('div',{},el('dt',{},'Бюджет пилота'),el('dd',{},budget)) : null,
-            !order || task.deadline_days != null ? el('div',{},el('dt',{},'Срок'),
-                el('dd',{},task.deadline_days == null ? 'Не указан' : task.deadline_days+' дн.')) : null,
-            task.title && task.industry ? el('div',{},el('dt',{},'Отрасль'),el('dd',{},task.industry)) : null) : null,
         !order && task.skills?.length ? el('ul',{class:'profile-chips','aria-label':'Требуемые навыки'},
             ...task.skills.map(skill=>el('li',{},skill))) : null,
-        actions);
+        choosing && incoming ? providerChoice(deal) : null,
+        deal.terms.example && deal.status === 'invited' && incoming
+            ? txt('Заказчик увидит ваши навыки, стоимость и сроки. История анкеты «'+deal.terms.scoring_title+'» и заказа откроется после его согласия.') : null,
+        el('div',{class:'deal-bottom'},facts,dealActions(deal,onChanged)));
 }
 
 const EVIDENCE_KINDS = {portfolio:'Портфолио',demo:'Демонстрация',case:'Кейс с измеримым результатом'};
@@ -1017,7 +1225,7 @@ function evidenceCard(item,...actions) {
     const status = {pending:'На проверке',verified:'Проверено',rejected:'Отклонено'}[item.status];
     return panel(item.title,txt(item.skill+' · '+EVIDENCE_KINDS[item.kind]+' · '+status+(item.level ? ' E'+item.level : '')),
         txt(item.description), item.note ? txt('Решение эксперта: '+item.note) : null,
-        el('a',{href:'/api/evidence/'+encodeURIComponent(item.id)+'/file'},'Скачать материал'), ...actions);
+        el('a',{href:tabUrl('/api/evidence/'+encodeURIComponent(item.id)+'/file')},'Скачать материал'), ...actions);
 }
 
 async function evidencePanel() {
@@ -1090,7 +1298,7 @@ function profilePhoto(heading) {
     function display() {
         const avatar = initialsAvatar(heading());
         if (me.avatar_url) {
-            const img = el('img',{src:me.avatar_url,alt:'',width:'96',height:'96'});
+            const img = el('img',{src:tabUrl(me.avatar_url),alt:'',width:'96',height:'96'});
             img.addEventListener('error',() => img.remove(),{once:true});
             avatar.append(img);
         }
@@ -1108,7 +1316,7 @@ function profilePhoto(heading) {
         choose.disabled = remove.disabled = true;
         status.textContent = file ? 'Сохраняем фото…' : 'Удаляем фото…';
         try {
-            const response = await fetch('/api/me/avatar',{
+            const response = await tabFetch('/api/me/avatar',{
                 method:file ? 'PUT' : 'DELETE',
                 headers:{'X-BizIT-Request':'1',...(file ? {'Content-Type':file.type} : {})},body:file,
             });
@@ -1186,16 +1394,32 @@ async function profile(inner, syncAccountButton, {inboxPanel, reputationPanel, p
     const invitations = el('section',{class:'deal-inbox',id:'profile-invitations'});
     const opportunities = customer ? null : opportunitiesPanel();
     function fillInvitations() {
-        const inviteCount = deals.filter(isIncomingDeal).length;
-        const projects = [...deals].sort((a,b) => Number(isIncomingDeal(b))-Number(isIncomingDeal(a)))
-            .map(deal => dealCard(deal, () => {
+        const priority = d => {
+            if (isIncomingDeal(d)) return 3;
+            if (['invited','applied','awaiting_customer'].includes(d.status)) return 2;
+            return d.chat_id || d.terms.customer_declined ? 1 : 0;
+        };
+        const latest = [...deals].sort((a,b) => priority(b) - priority(a) ||
+            (b.terms.submitted_at || '').localeCompare(a.terms.submitted_at || ''))[0];
+        const waiting = customer && chats.filter(c => c.kind === 'diagnostic' && c.context.example &&
+            c.context.confirmed_at && !deals.some(d => d.terms.example === c.context.example))
+            .sort((a,b) => b.context.confirmed_at.localeCompare(a.context.confirmed_at))[0];
+        const heading = el('h2',{},customer ? 'Заказы и отклики' : 'Входящие заказы');
+        let card = null;
+        if (waiting && (!latest || priority(latest) < 2)) {
+            card = el('article',{class:'deal-card'},el('header',{class:'deal-heading'},heading),
+                el('strong',{},waiting.context.passport.process),
+                txt('Заказ отправлен. Ждём подтверждения компетенций исполнителя.'),
+                btn('К заказу',wrap(()=>openChat(waiting.id))));
+        } else if (latest) {
+            card = dealCard(latest, heading, () => {
                 if (!inner.isConnected) return;
                 fillInvitations();
                 syncAccountButton();
-            }));
-        invitations.replaceChildren(el('div',{class:'opportunities-title'},el('h2',{},customer ? 'Заказы и отклики' : 'Входящие заказы'),
-            inviteCount ? el('span',{class:'deal-badge'},inviteCount+' ждут решения') : null),
-            projects.length ? el('div',{class:'deal-grid'},...projects) : txt('Откликов и приглашений пока нет.'));
+            });
+        }
+        if (card) invitations.replaceChildren(card);
+        else invitations.replaceChildren(heading,txt('Откликов и приглашений пока нет.'));
     }
     portfolio.id = 'profile-portfolio';
     inner.classList.add('account-page');
@@ -1206,27 +1430,25 @@ async function profile(inner, syncAccountButton, {inboxPanel, reputationPanel, p
         group('Уведомления и репутация',inboxPanel(notifications,count=>{unreadNotices=count;syncAccountButton();}),reputationPanel(scores)),
         group('Подключения и служебные функции',me.can_review_evidence?expertReviewPanel():null,me.can_manage_settlements?settlementDesk():null,telegramSection)].filter(Boolean));
     fillInvitations();
-    if (!customer) {
-        let checking = false;
-        const timer = setInterval(async () => {
-            if (document.hidden || !inner.isConnected || checking) return;
-            const version = refreshVersion;
-            checking = true;
-            try {
-                const incoming = await api('/deals');
-                if (inner.isConnected && version === refreshVersion && JSON.stringify(incoming) !== JSON.stringify(deals)) {
-                    deals = incoming;
-                    fillInvitations();
-                    syncAccountButton();
-                }
-            } catch { /* Refresh the inbox on the next poll. */ }
-            finally { checking = false; }
-        }, 4000);
-        disposeComposer = () => clearInterval(timer);
-    }
+    disposeComposer = watchPrepared(async () => {
+        if (!inner.isConnected) return;
+        const version = refreshVersion;
+        const incoming = await api('/deals');
+        if (!inner.isConnected || version !== refreshVersion || JSON.stringify(incoming) === JSON.stringify(deals)) return;
+        const opened = incoming.find(d => d.chat_id && d.provider_id === owner &&
+            deals.some(old => old.id === d.id && old.status === 'awaiting_customer'));
+        deals = incoming;
+        if (opened) {
+            await openChat(opened.chat_id);
+            return;
+        }
+        fillInvitations();
+        syncAccountButton();
+    });
 }
 
 (async () => {
+    await claimTab();
     resetToken = new URLSearchParams(location.hash.slice(1)).get('reset-password');
     if (resetToken) history.replaceState(null, '', location.pathname + location.search);
     [health, me] = await Promise.all(['/health','/me'].map(path => api(path).catch(() => null)));

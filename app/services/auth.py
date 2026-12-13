@@ -1,3 +1,4 @@
+import re
 from hashlib import sha256
 from threading import Lock
 from time import monotonic
@@ -14,8 +15,24 @@ def digest(value):
     return sha256(value.encode()).hexdigest()
 
 
+def session_cookie(request):
+    """Select the tab's HttpOnly cookie. The slot is not a login credential."""
+    slot = request.headers.get('x-bizit-tab')
+    if not slot and (request.scope['type'] == 'websocket' or request.method == 'GET'):
+        slot = request.query_params.get('bizit_tab')
+    return cookie_name(slot)
+
+
+def cookie_name(slot):
+    if slot is None:
+        return COOKIE  # Existing API clients without browser tabs.
+    if not re.fullmatch('[a-f0-9]{32}', slot):
+        raise HTTPException(400, 'Некорректный идентификатор вкладки.')
+    return COOKIE + '_' + slot
+
+
 def get_user(request: Request, db: DBSession=Depends(get_db)):
-    token = request.cookies.get(COOKIE, '')
+    token = request.cookies.get(session_cookie(request), '')
     session = db.get(models.Session, digest(token)) if token else None
     if not session or session.expires <= models.now():
         raise HTTPException(401, 'Войдите в аккаунт')

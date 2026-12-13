@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from app import config, evidence, telegram
 from app.db import Base, SessionLocal, engine
-from app.routers import accounts, chat_updates, chats, deals, onboard_workflow, projects, settlement
+from app.routers import accounts, chat_updates, chats, deals, direct, onboard_workflow, projects, settlement
 from app.routers.chats import speech_prefetches
 from app.sandbox import router as sandbox_router
 from app.routers import company
@@ -80,7 +80,7 @@ app = FastAPI(title='BizIT', version='4.0.0', lifespan=lifespan,
 static = Path(__file__).parent / 'static'
 app.mount('/static', PublicStaticFiles(directory=static), name='static')
 for router in (sandbox_router, telegram.router, evidence.router, accounts.router,
-               chats.router, projects.router, deals.router, chat_updates.router, onboard_workflow.router, settlement.router, company.router):
+               chats.router, projects.router, deals.router, direct.router, chat_updates.router, onboard_workflow.router, settlement.router, company.router):
     app.include_router(router)
 
 

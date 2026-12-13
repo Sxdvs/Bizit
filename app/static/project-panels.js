@@ -1,8 +1,9 @@
-import { paymentLabels } from './workflow-ui.js';
-export { watchProject } from './chat-updates.js';
+import { tabUrl } from './tab-session.js';
+import { paymentLabels } from './workflow-ui.js?v=54';
+export { watchProject } from './chat-updates.js?v=54';
 import { evidenceFileData } from './file-data.js';
-import { sandboxButton } from './sandbox-link.js';
-import { api } from './api.js';
+import { sandboxButton } from './sandbox-link.js?v=54';
+import { api } from './api.js?v=54';
 import { DEAL_FIELDS, HYPOTHESIS_FIELDS, PASSPORT_FIELDS, attachFormSubmit, editDetails, labels, readable, recordFields } from './forms.js?v=46';
 import { btn, el, panel, reportHeading, showError, txt, wrap } from './ui.js?v=40';
 
@@ -249,7 +250,7 @@ function pilotSubmissionCard(submission,metrics) {
                 el('p',{class:'report-meta'},labels[result.basis]),
                 el('strong',{class:'pilot-comparison'},result.passed ? 'Условие выполнено' : 'Условие не выполнено'),
                 el('p',{class:'pilot-evidence'},result.evidence),
-                attachment ? el('a',{href:attachment.url},'Скачать доказательство: '+attachment.name) : null);
+                attachment ? el('a',{href:tabUrl(attachment.url)},'Скачать доказательство: '+attachment.name) : null);
         })),
         review ? el('div',{class:'pilot-decision'},
             el('strong',{},decisions[review.decision]), review.comment ? txt(review.comment) : null) : null);
@@ -286,12 +287,12 @@ function projectBrief(chatId, role) {
             el('summary',{},'Диагностика заказчика · '+brief.diagnostic.length+' сообщ.'),
             el('div',{class:'diagnostic-transcript'},...brief.diagnostic.map(message =>
                 el('article',{},el('b',{},message.role === 'user' ? 'Заказчик' : 'BizAI'),el('p',{},message.text))))) : null;
-        const share = brief.diagnostic == null && role === 'customer' ? btn('Открыть доступ к диагностике',wrap(async () => {
+        const share = brief.merged_history ? txt('История заказа и анкеты доступна в общем чате.') : brief.diagnostic == null && role === 'customer' ? btn('Открыть доступ к диагностике',wrap(async () => {
             if (!window.confirm(diagnosticConsent)) return;
             await api(endpoint+'/diagnostic','POST');
             await refresh();
         })) : null;
-        const demo = brief.sandbox_url ? el('a',{class:'demo-link',href:brief.sandbox_url,target:'_blank',rel:'noopener'},
+        const demo = brief.sandbox_url ? el('a',{class:'demo-link',href:tabUrl(brief.sandbox_url),target:'_blank',rel:'noopener'},
             'Открыть демо в песочнице') : brief.can_create_sandbox ? [
                 sandboxButton('Подготовить демо по заявкам',brief.project_id,brief.version,{template:'acquisition_v1'}),
                 sandboxButton('Подготовить демо накладных',brief.project_id,brief.version),

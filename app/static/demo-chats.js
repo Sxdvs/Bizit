@@ -52,6 +52,7 @@ function buildDemoChats(chats, role) {
     const customer = role === 'customer';
     const options = customer ? 'companies' : 'orders';
     for (const chat of chats) {
+        if (chat.context?.example) continue;
         const ready = customer ? chat.kind === 'diagnostic' && readyOrder(chat)
             : chat.kind === 'scoring' && readyProfile(chat);
         if (!ready) continue;

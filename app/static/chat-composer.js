@@ -1,5 +1,6 @@
+import { tabFetch } from './tab-session.js';
 import {requestId as makeRequestId} from './request-id.js?v=40';
-import { waitForRetry } from './api.js';
+import { waitForRetry } from './api.js?v=54';
 import { VOICE_RECORDING_LIMIT_MS } from './mic-capture.js';
 import { btn, el, iconButton, icon, preference } from './ui.js?v=40';
 
@@ -12,7 +13,7 @@ async function extractText(chatId, kind, file, mime, signal) {
     for (let attempt = 0; ; attempt++) {
         let delay = 0;
         try {
-            const response = await fetch(url, {
+            const response = await tabFetch(url, {
                 method:'POST', headers, body:file, signal
             });
             const result = await response.json().catch(() => null);
@@ -43,7 +44,7 @@ async function submitMessage(chat, draft, signal) {
     for (let attempt = 0; ; attempt++) {
         let delay = 0;
         try {
-            const response = await fetch(url, {
+            const response = await tabFetch(url, {
                 method:'POST', headers:{'Content-Type':'application/json', 'X-BizIT-Request':'1'},
                 body:JSON.stringify(draft), signal
             });

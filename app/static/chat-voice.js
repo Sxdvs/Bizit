@@ -1,4 +1,5 @@
-import { waitForRetry } from './api.js';
+import { tabFetch } from './tab-session.js';
+import { waitForRetry } from './api.js?v=54';
 import { activityCloud, el, iconButton, preference } from './ui.js?v=40';
 
 const voicePlayer = new Audio();
@@ -172,7 +173,7 @@ export function chatVoice(chatId, userId, mascot, mascotMotion, health) {
             const request = (async () => {
                 const url = '/api/chats/'+chatId+'/messages/'+id+'/speech?automatic='+brief;
                 for (let attempt = 0; attempt < 22; attempt++) {
-                    const response = await fetch(url, {
+                    const response = await tabFetch(url, {
                         method:'POST', headers:{'X-BizIT-Request':'1'}, signal:lifetime.signal
                     });
                     if (response.status === 425) {

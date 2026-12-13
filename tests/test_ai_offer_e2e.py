@@ -63,7 +63,10 @@ def test_order_intake_accepts_an_order_without_a_manual_passport_or_matching_fie
         assert buyer.post(accept, headers=H, json=consent).status_code == 404
         accepted = seller.post(accept, headers=H, json=consent)
         assert accepted.is_success, accepted.text
-        chat_id = accepted.json()['chat_id']
+        assert accepted.json()['status'] == 'awaiting_customer' and not accepted.json()['chat_id']
+        consent = {'consent_id':accepted.json()['terms']['consent_id']}
+        assert outsider.post(accept, headers=H, json=consent).status_code == 404
+        chat_id = buyer.post(accept, headers=H, json=consent).json()['chat_id']
         assert chat_id and buyer.get('/api/deals').json()[0]['chat_id'] == chat_id
         assert outsider.get(f'/api/chats/{chat_id}/messages').status_code == 404
 
@@ -138,7 +141,9 @@ def test_dialogue_matching_decline_alternative_accept(monkeypatch):
         assert checked(other.get('/api/deals'))[0]['id']==next_deal['id']
         accept='/api/deals/'+next_deal['id']+'/accept'; consent={'consent_id':next_deal['terms']['consent_id']}
         assert client.post(accept,headers=H,json=consent).status_code==404
-        accepted=checked(other.post(accept,headers=H,json=consent))
+        ready=checked(other.post(accept,headers=H,json=consent))
+        assert ready['status']=='awaiting_customer' and not ready['chat_id']
+        accepted=checked(buyer.post(accept,headers=H,json={'consent_id':ready['terms']['consent_id']}))
         assert accepted['status']=='negotiation' and accepted['chat_id']
         assert other.post(accept,headers=H,json=consent).status_code==409
         result=checked(buyer.get(endpoint+'/recommendation'))

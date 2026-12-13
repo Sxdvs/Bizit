@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api } from './api.js?v=54';
 import { btn, el, txt } from './ui.js?v=40';
 import { passwordField, passwordsMatch } from './auth-fields.js?v=37';
 

@@ -1,3 +1,4 @@
+import { tabUrl } from './tab-session.js';
 /** Use ASGI notifications when available, with HTTP polling after disconnect. */
 export function watchProject(chatId, websocketEnabled, refresh) {
     const lifetime = new AbortController();
@@ -11,7 +12,7 @@ export function watchProject(chatId, websocketEnabled, refresh) {
             return;
         }
         if (fallback || socket) return;
-        const endpoint = new URL('/api/chats/'+encodeURIComponent(chatId)+'/updates', location.href);
+        const endpoint = new URL(tabUrl('/api/chats/'+encodeURIComponent(chatId)+'/updates'), location.href);
         endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
         try {
             const connection = new WebSocket(endpoint);

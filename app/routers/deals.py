@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from app import models as m, schemas as s
 from app.db import get_db
-from app.services import deals as deal_policy, inbox, matching, pilots, private_files, settlements, smart_dispatch
+from app.services import deals as deal_policy, inbox, matching, pilots, prepared_orders, private_files, settlements, smart_dispatch
 from app.services.auth import get_user
 from app.services.chat_state import lock_chat, lock_project, member, own_project, publication_out
 
@@ -35,14 +35,26 @@ def deals(u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     ) or name} for deal,name in db.execute(query)]
 
 
-def start_deal(db, project, provider, status, terms):
+@router.post('/api/chats/{cid}/confirm-prepared')
+def confirm_prepared(cid: str, body: s.PreparedConfirmation, u: m.User = Depends(get_user),
+                     db: DBSession = Depends(get_db)):
+    ready = prepared_orders.confirm(db, u, cid, body)
+    if ready:
+        project, provider, profile, terms = ready
+        start_deal(db, project, provider, 'invited', terms, confirmed_profile=profile)
+    else:
+        db.commit()
+    return {'ok': True}
+
+
+def start_deal(db, project, provider, status, terms, *, confirmed_profile=None):
     deal = db.scalar(select(m.Deal).where(m.Deal.project_id == project.id,m.Deal.provider_id == provider.id))
     if deal and deal.status == status and deal.terms.get('version') == project.version:
         return deal_out(deal)
     if deal and deal.status not in ('declined','cancelled'):
         raise HTTPException(409,'По этой задаче уже есть отклик, приглашение или общий чат. Откройте профиль.')
     from app import evidence
-    profile = dict(provider.profile,id=provider.id,name=provider.name)
+    profile = dict(confirmed_profile or provider.profile,id=provider.id,name=provider.name)
     evidence.scoring_inputs(db,[profile])
     smart_dispatch.enrich(db,[profile])
     snapshot = smart_dispatch.snapshot(project.passport,profile,terms.get('priority','balanced'))
@@ -56,7 +68,8 @@ def start_deal(db, project, provider, status, terms):
                       status=status,terms=terms)
         db.add(deal)
     recipient = provider.id if status == 'invited' else project.owner_id
-    inbox.notify(db, recipient, project.id, status, terms['consent_id'])
+    event = 'matching_order' if terms.get('example') else status
+    inbox.notify(db, recipient, project.id, event, terms['consent_id'])
     db.commit()
     return deal_out(deal)
 
@@ -114,7 +127,7 @@ def locked_deal(db, user, deal_id):
 
 
 def check_consent(deal, body):
-    if (body or deal.terms.get('reopened')) and (
+    if (body or deal.terms.get('reopened') or deal.status == 'awaiting_customer') and (
         body is None or body.consent_id != deal.terms.get('consent_id')
     ):
         raise HTTPException(409,'Приглашение или отклик обновились. Обновите профиль.')
@@ -133,10 +146,27 @@ def diagnostic_snapshot(db, project, cutoff=None):
     return [{'role':message.role,'text':message.text} for message in messages]
 
 
+def request_customer_choice(db, deal, project, provider, body):
+    if project.status != 'confirmed' or project.version != deal.terms['version']:
+        raise HTTPException(409, 'Заказ изменился. Обновите страницу.')
+    profile = provider.profile
+    if deal.terms.get('example'):
+        _, scoring = prepared_orders.approved_sources(db, deal, project, body)
+        profile = scoring.context['provider']
+    offer = {key: profile.get(key) for key in ('skills', 'price_min_rub', 'available_days', 'delivery_days')}
+    smart_dispatch.observe(db, deal, 'accepted')
+    # Rotate the consent ID so a delayed click on the previous stage cannot decide the outcome.
+    deal.status = 'awaiting_customer'
+    deal.terms = {**deal.terms, 'provider_offer': offer, 'consent_id': uuid4().hex}
+    inbox.notify(db, deal.customer_id, project.id, 'provider_ready', deal.terms['consent_id'])
+    db.commit()
+    return deal_out(deal)
+
+
 @router.post('/api/deals/{did}/accept')
 def accept(did:str,body:s.DealConsent|None=None,u:m.User=Depends(get_user),db:DBSession=Depends(get_db)):
     deal = locked_deal(db,u,did)
-    if deal.status not in ('invited','applied'):
+    if deal.status not in ('invited','applied','awaiting_customer'):
         raise HTTPException(409,'Приглашение или отклик уже обработаны')
     receiver = (deal.provider_id,'provider') if deal.status == 'invited' else (deal.customer_id,'customer')
     if receiver != (u.id,u.role):
@@ -156,15 +186,26 @@ def accept(did:str,body:s.DealConsent|None=None,u:m.User=Depends(get_user),db:DB
                 raise HTTPException(409,'Демо-исполнитель уже занят')
             if db.scalar(select(m.Deal.id).where(m.Deal.project_id==project.id,m.Deal.id!=deal.id,m.Deal.status.in_(('negotiation','agreed','in_progress','review','accepted','disputed'))).limit(1)):
                 raise HTTPException(409,'По задаче уже назначен исполнитель')
+    if deal.status == 'invited' and (deal.terms.get('order_intake') or deal.terms.get('quick_offer')):
+        return request_customer_choice(db, deal, project, u, body)
+    if deal.status == 'awaiting_customer':
+        provider = db.get(m.User, deal.provider_id)
+        if not provider or provider.role != 'provider' or deal.chat_id:
+            raise HTTPException(409, 'Исполнитель больше недоступен.')
     shared = {}
     cutoff = deal.terms.get('diagnostic_cutoff')
     if deal.status == 'invited' and cutoff:
         shared['shared_diagnostic'] = diagnostic_snapshot(db,project,datetime.fromisoformat(cutoff))
+    if deal.terms.get('example'):
+        title = 'Проект · ' + project.passport['process'][:140]
+        shared['merged_history'] = True
     chat = m.Chat(owner_id=deal.customer_id,kind='project',title=title,context=shared)
     db.add(chat)
     db.flush()
     db.add_all([m.ChatMember(chat_id=chat.id,user_id=user_id) for user_id in (deal.customer_id,deal.provider_id)])
     deal.chat_id = chat.id
+    if deal.terms.get('example'):
+        prepared_orders.attach_history(db, deal, project, body)
     deal.status = 'negotiation'
     if receiver[1] == 'provider': smart_dispatch.observe(db,deal,'accepted')
     other = deal.provider_id if u.id == deal.customer_id else deal.customer_id
@@ -180,17 +221,20 @@ def close_pending_deal(did:str,request:Request,body:s.DealConsent|None=None,
     deal = locked_deal(db,u,did)
     action = request.url.path.rsplit('/',1)[1]
     result = 'declined' if action == 'decline' else 'cancelled'
-    if deal.status not in ('invited','applied') or not deal_policy.allowed(deal.status,result):
+    choosing = deal.status == 'awaiting_customer'
+    if deal.status not in ('invited','applied','awaiting_customer') or not deal_policy.allowed(deal.status,result):
         raise HTTPException(409,'Приглашение или отклик уже обработаны')
     sender = deal.customer_id if deal.status == 'invited' else deal.provider_id
     receiver = deal.provider_id if deal.status == 'invited' else deal.customer_id
-    if u.id != (receiver if action == 'decline' else sender):
+    if u.id != (receiver if action == 'decline' else sender) or (choosing and u.role != 'customer'):
         raise HTTPException(404,'Приглашение или отклик не найден')
     check_consent(deal,body)
     deal.status = result
     if action == 'decline':
         if receiver == deal.provider_id: smart_dispatch.observe(db,deal,'refused')
-        inbox.notify(db, sender, deal.project_id, 'declined', deal.terms['consent_id'])
+        if choosing:
+            deal.terms = {**deal.terms, 'customer_declined': True}
+        inbox.notify(db, sender, deal.project_id, 'provider_declined' if choosing else 'declined', deal.terms['consent_id'])
         if deal.terms.get('demo_dispatch') and settlements.demo_enabled():
             from app.routers.dispatch_demo import dispatch_next
             db.flush()
@@ -232,6 +276,7 @@ def brief_view(db, u, chat, deal):
         **({'order_intake': True} if deal.terms.get('order_intake') else {}),
         'selected_hypothesis': selected_hypothesis(passport),
         'diagnostic':chat.context.get('shared_diagnostic'),
+        **({'merged_history':True} if chat.context.get('merged_history') else {}),
         'sandbox_url':'/sandbox/'+sandbox.id if sandbox and (owner or has_grant) else None,
         'sandbox_grant':{'id':sandbox.id,'provider_id':deal.provider_id} if sandbox and owner and not has_grant else None,
         'can_create_sandbox':owner and not sandbox,

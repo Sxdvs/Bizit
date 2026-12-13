@@ -1,4 +1,5 @@
-import {api} from './api.js';
+import { tabUrl } from './tab-session.js';
+import {api} from './api.js?v=54';
 import {el,btn} from './ui.js?v=40';
 const fields=[['company','Название',160],['inn','ИНН',12],['website_url','Сайт',2048],['description','О компании',500],['region','Код региона',2],['legal_name','Юридическое название',300],['ogrn','ОГРН / ОГРНИП',15],['kpp','КПП',9],['address','Юридический адрес',300],['okved','ОКВЭД',20],['status','Статус по реестру',30]];
 export function companyPanel(initial,onSaved){
@@ -24,7 +25,7 @@ export function companyPanel(initial,onSaved){
         }
         if(r.logo_url){logo=el('input',{type:'checkbox'});logo.checked=true;}
         const apply=btn('Перенести выбранное в форму',()=>{for(const p of proposals){if(p.cb.checked){inputs[p.key].value=p.value;labels[p.key].textContent=p.source;}}status.textContent='Проверьте значения и сохраните профиль.';});
-        preview.replaceChildren(el('h3',{},'Найденные сведения'),...r.warnings.map(x=>el('p',{class:'company-warning'},x)),...proposals.map(p=>el('label',{class:'company-proposal'},p.cb,el('span',{},el('strong',{},fields.find(f=>f[0]===p.key)[1]+': '+p.value),el('small',{},p.source)))),logo?el('label',{class:'company-proposal'},logo,el('img',{src:r.logo_url,alt:'Логотип сайта',width:'44',height:'44'}),'Использовать логотип'):null,apply);
+        preview.replaceChildren(el('h3',{},'Найденные сведения'),...r.warnings.map(x=>el('p',{class:'company-warning'},x)),...proposals.map(p=>el('label',{class:'company-proposal'},p.cb,el('span',{},el('strong',{},fields.find(f=>f[0]===p.key)[1]+': '+p.value),el('small',{},p.source)))),logo?el('label',{class:'company-proposal'},logo,el('img',{src:tabUrl(r.logo_url),alt:'Логотип сайта',width:'44',height:'44'}),'Использовать логотип'):null,apply);
         status.textContent='Сведения не подтверждают владение компанией.';
     });
     const find=btn('Найти сведения',lookup,'company-secondary');

@@ -99,6 +99,9 @@ def validate(data):
 
 
 def port_available(port, lan=True):
+    # macOS allows a wildcard bind alongside a loopback listener with SO_REUSEADDR.
+    if lan and not port_available(port, lan=False):
+        return False
     with socket.socket() as s:
         if os.name == 'nt':
             s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)

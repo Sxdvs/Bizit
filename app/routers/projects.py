@@ -260,6 +260,8 @@ def quick_recommendation(db, p, chat, priority='balanced'):
                 'deal':{'id':active.id,'status':active.status,'chat_id':active.chat_id}}
     closed = list(db.scalars(select(m.Deal).where(m.Deal.project_id==p.id, m.Deal.status.in_(('declined','cancelled')))))
     result['closed_offers'] = [{'provider_name': d.terms.get('provider_name') or 'Исполнитель', 'status':d.status} for d in closed if d.terms.get('version')==p.version]
+    if any(d.terms.get('customer_declined') and d.terms.get('version') == p.version for d in closed):
+        result['customer_declined'] = True
     if chat.context.get('conflicts'):
         return {**result, 'reason': 'Есть противоречивые сведения о задаче.'}
     order_intake = chat.context.get('order_intake', False)
